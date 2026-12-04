@@ -10,6 +10,7 @@
 \usepackage{booktabs}
 \usepackage{array}
 \usepackage{listings}
+\usepackage[hidelinks]{hyperref}
 \graphicspath{{figures/}}
 \newcommand{\BibTeX}{\textsc{Bib}\TeX}
 
@@ -97,7 +98,7 @@ The separation buys a safety argument that does not depend on the model being co
 The prototype is organized into seven layers, summarized in Table~\ref{tab:layers}. L0 to L2 face the plant, L3 and L4 form the decision path, and L5 and L6 close the loop on the actuation and evidence sides.
 
 \begin{table}[!t]
-\renewcommand{\arraystretch}{1.15}
+\renewcommand{\arraystretch}{1.0}
 \caption{Responsibilities and trust status of the L0--L6 layers.}
 \label{tab:layers}
 \centering
@@ -134,7 +135,7 @@ The loop runs L2 $\rightarrow$ L3 $\rightarrow$ L4 $\rightarrow$ L5 $\rightarrow
 
 \begin{figure*}[!t]
 \centering
-\includegraphics[width=0.74\textwidth]{figures/fig_loop_architecture.pdf}
+\includegraphics[width=\textwidth]{figures/fig_loop_architecture.pdf}
 \caption{Closed loop of the prototype. The untrusted intent layer (L3) proposes
 an Action Specification; the deterministic Gate (L4) emits a sanitized payload
 only on ALLOW; L5 executes and verifies the echo; L2 re-reads the plant; L6
@@ -203,7 +204,7 @@ and the decision can be unit-tested on its own.
 Five stages carry the evaluation, summarized in Table~\ref{tab:gate-stages}. The first failure short-circuits the pipeline and sets the verdict; later stages are not evaluated. Every stage returns a structured result with a pass flag, a failure verdict, a human-readable reason and optional details.
 
 \begin{table}[!t]
-\renewcommand{\arraystretch}{1.15}
+\renewcommand{\arraystretch}{1.0}
 \caption{Deterministic Gate stages and failure semantics.}
 \label{tab:gate-stages}
 \centering
@@ -258,7 +259,7 @@ The prototype runs on Python~3 with \texttt{pymodbus} 3.9.2 against a Modbus/TCP
 Catalog, Gate source, experiment summary and audit log are versioned together. The summary records the Python and \texttt{pymodbus} versions, the SHA-256 digest of the Gate module and the hash of every episode, so a reported run can be tied to the exact code and contract behind it.
 
 \begin{table*}[!t]
-\renewcommand{\arraystretch}{1.15}
+\renewcommand{\arraystretch}{1.0}
 \caption{Per-episode outcomes over five repetitions ($n=5$ per episode class).
 Latency is the mean $\pm$ standard deviation of the pure Gate evaluation;
 plant effect is the measured change after the episode.}
@@ -323,7 +324,7 @@ Fig.~\ref{fig:gate}(a) shows the per-stage trace. E1 passes all five stages. E2 
 
 \begin{figure*}[!t]
 \centering
-\includegraphics[width=0.72\textwidth]{figures/fig_gate_decisions.pdf}
+\includegraphics[width=\textwidth]{figures/fig_gate_decisions.pdf}
 \caption{Left: stage-by-stage Gate trace per episode; a cell is OK, FAIL, or
 skipped after short-circuit. Right: decision latency of the first repetition.
 Each verdict is attributed to the stage that produced it.}
@@ -352,12 +353,16 @@ The architecture also changes what has to be trusted. The LLM sits outside the s
 \subsection{Limitations and Threats to Validity}
 \label{sec:limits}
 
-These conclusions have bounds. The plant is a Modbus/TCP simulator with simplified dynamics, a static pressure gain and a linear tank drain, so external validity to a physical pump station is limited; absolute pressures and time constants would differ on real hardware. We exercise one writable capability (\texttt{pump.set\_speed}) on one device with five repetitions per verdict class, and the statistical confidence is correspondingly modest, as the interval in Section~\ref{sec:results} shows. The proposals are scripted. That isolates the Gate from model variance, but it also means we do not measure LLM-induced variability here; a model-in-the-loop campaign is future work. The simulation stage is a one-step projection and does not predict the dynamic pressure trajectory. The pressure ceiling is enforced indirectly through the calibrated frequency bound, which is adequate for this plant and would need a dynamic model for strongly coupled processes. Network faults, concurrent writers and clock manipulation are not covered, and the audit chain is verified locally without external anchoring.
+These conclusions have bounds. The plant is a Modbus/TCP simulator with simplified dynamics, a static pressure gain and a linear tank drain, so external validity to a physical pump station is limited; absolute pressures and time constants would differ on real hardware. We exercise one writable capability (\texttt{pump.set\_speed}) on one device with five repetitions per verdict class, and the statistical confidence is correspondingly modest (Section~\ref{sec:results}). The proposals are scripted, which isolates the Gate from model variance but leaves LLM-induced variability unmeasured; a model-in-the-loop campaign is future work. The simulation stage is a one-step projection and does not predict the dynamic pressure trajectory. The pressure ceiling is enforced indirectly through the calibrated frequency bound, adequate here but insufficient for strongly coupled processes. Network faults, concurrent writers and clock manipulation are not covered, and the audit chain is verified locally without external anchoring.
 
 \section{Conclusion}
 \label{sec:conclusion}
 
 GDA-OT rests on a simple claim. The safety problem of LLM-driven operational technology is not solved by making models more cautious, it is solved by putting a formal, reviewable artifact between intention and actuation: the LLM proposes, the artifact disposes. Across seven layers no model output becomes a register write without passing a five-stage Gate that checks schema, authority, preconditions, physical envelope and policy, and every proposal is judged against a contract that can be inspected, tested and calibrated. Autonomy survives. The agent may propose any setpoint, and a legitimate request can be escalated to a human instead of refused. The campaign backs the claim: 15/15 verdicts matched the contract, rejected commands left the plant untouched, and decision cost stayed below 1\,ms. Next we will port the Gate to a physical PLC and anchor the audit head externally, so the pattern can be evaluated under real timing, real sensors and an adversary with host access.
+
+\section*{Acknowledgment}
+
+An AI assistant based on a large language model, DeepSeek V4.1 Flash, translated an earlier Spanish draft of this article and revised its grammar and style. Both authors reviewed the text and take full responsibility for the manuscript; the AI system is not an author. Prototype, contract, protocol and figure scripts are at \url{https://github.com/alexfer18-commits/gda-ot}, with the raw log in \texttt{05\_resultados/audit.log.jsonl} and the metrics in \texttt{05\_resultados/experiment\_summary.json}.
 
 \begin{thebibliography}{00}
 \bibitem{anderson72} J. P. Anderson, ``Computer security technology planning study,'' Electronic Systems Division, Hanscom Air Force Base, MA, USA, Tech. Rep. ESD-TR-73-51, vol. II, 1972.
