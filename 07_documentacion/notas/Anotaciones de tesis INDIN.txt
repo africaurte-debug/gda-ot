@@ -1,0 +1,101 @@
+Las 7 Acotaciones (una por concepto de SW)
+
+
+Acotación 1: Arquitectura en Capas (Layered Architecture)
+Campo	Contenido
+Concepto SW	Separation of Concerns (Dijkstra, 1974). Cada capa tiene una responsabilidad única y un contrato explícito.
+Evidencia en GDA-OT	7 capas (L0 a L6). L3 (LLM) no puede escribir en L0 (planta); debe pasar por L4 (Gate).
+Frase para clase	"No construimos un monolito. Construimos 7 capas donde cada una solo habla con su vecina. La capa de IA (L3) no toca la planta (L0); tiene que pedir permiso a la capa de verificación (L4). Eso es Separation of Concerns."
+Pregunta de revisor	"¿Por qué 7 capas y no 3?" → Respuesta: "Porque cada capa resuelve un concern distinto: adquisición (L2), intención probabilística (L3), verificación determinista (L4), ejecución (L5), auditoría (L6). Si las fusionas, pierdes la capacidad de testear cada una por separado."
+Conexión curricular	Curso de Arquitectura de Software, semana de "Patrones Arquitectónicos".
+
+
+Acotación 2: Diseño por Contrato (Design by Contract)
+Campo	Contenido
+Concepto SW	Bertrand Meyer (1992): precondiciones, postcondiciones e invariantes declaradas explícitamente.
+Evidencia en GDA-OT	capabilities.json como single source of truth. Declara rangos, precondiciones, rollback, agentes autorizados.
+Frase para clase	"El contrato no está en la cabeza del programador; está en un JSON que cualquiera puede leer, testear y versionar. Si el contrato dice 15–40 Hz, el código no puede ir a 45 Hz aunque el LLM lo pida."
+Pregunta de revisor	"¿Qué pasa si el contrato está mal?" → Respuesta: "El sweep físico (Fig. 2) lo detecta. De hecho, el contrato original decía 15–45 Hz y el sweep demostró que a 45 Hz la presión rompía el techo de 8 bar. Lo corregimos a 40 Hz antes de la campaña. El contrato es un artefacto empíricamente calibrado, no una transcripción."
+Conexión curricular	Curso de Diseño de Software, semana de "Contratos y Aserciones".
+
+
+Acotación 3: Programación Defensiva (Defensive Programming)
+Campo	Contenido
+Concepto SW	Howard & LeBlanc (2003): el software debe fallar de forma segura. Fail-closed, no fail-open.
+Evidencia en GDA-OT	Gate con 5 etapas. Cualquier excepción, timeout o campo desconocido devuelve DENY, nunca ALLOW.
+Frase para clase	"El Gate nunca dice 'sí' por defecto. Si hay una excepción, si falta un campo, si el JSON está corrupto, el veredicto es DENY. Eso es fail-closed: ante la duda, el sistema se cierra."
+Pregunta de revisor	"¿No es demasiado restrictivo?" → Respuesta: "Por eso tenemos ESCALATE. Si la acción es legítima pero excede la autoridad del operador, no la rechazamos; la escalamos a un humano. Es fail-closed para la física, fail-safe para la autoridad."
+Conexión curricular	Curso de Programación Segura / Testing, semana de "Manejo de Errores".
+
+
+Acotación 4: Verificación y Validación (V&V)
+Campo	Contenido
+Concepto SW	Diferencia entre "creo que funciona" y "puedo probar que funciona". Tests unitarios, tests de regresión, intervalos de confianza.
+Evidencia en GDA-OT	43 tests en pytest (86 en el proyecto de football). 15/15 veredictos. Clopper-Pearson (IC 95%: [0.48, 1.00]).
+Frase para clase	"No basta con decir 'funciona'. Reportamos el intervalo de confianza de Clopper-Pearson: 5/5 éxitos con n=5 da un IC del 95% de [0.48, 1.00]. Eso es honestidad estadística: no decimos que es infalible, decimos que en esta configuración no falló."
+Pregunta de revisor	"¿Por qué n=5 y no n=100?" → Respuesta: "Porque el objetivo era demostrar la corrección funcional, no medir la tasa de fallo. Un n=5 con 0 fallos ya descarta tasas de fallo superiores al 52% con 95% de confianza. Un n mayor es trabajo futuro, y es barato porque cada repetición cuesta ~10 segundos."
+Conexión curricular	Curso de Testing y Calidad de Software, semana de "Métricas y Cobertura".
+
+
+Acotación 5: Trazabilidad y Auditoría (Auditability)
+Campo	Contenido
+Concepto SW	En sistemas críticos, cada decisión debe ser reconstruible. Logs inmutables, hashes encadenados.
+Evidencia en GDA-OT	Cadena SHA-256 append-only. 27 registros verificados. verify() detecta manipulación retroactiva.
+Frase para clase	"Cada decisión del Gate queda en un log con hash SHA-256 encadenado. Si alguien modifica una línea, la cadena se rompe y verify() lo detecta. No es 'infalsificable', es 'tamper-evident': detectable. Es la diferencia entre seguridad absoluta y seguridad auditable."
+Pregunta de revisor	"¿Qué pasa si el atacante reescribe todo el log y recalcula los hashes?" → Respuesta: "El paper lo reconoce como limitación. La solución es anclar la cabeza del hash externamente (blockchain, timestamp de confianza). Lo dejamos como trabajo futuro."
+Conexión curricular	Curso de Seguridad Informática / Auditoría de Sistemas.
+
+
+Acotación 6: Gestión de Deuda Técnica
+Campo	Contenido
+Concepto SW	El código inicial siempre tiene bugs. La deuda técnica se gestiona con refactors y tests de regresión.
+Evidencia en GDA-OT	simulator.py tenía 3 bugs (bobina siempre apagada, presión 10x, pymodbus sin pinear). Se corrigieron y se añadieron tests de regresión.
+Frase para clase	"El primer simulador tenía 3 bugs. Los corregimos y añadimos tests para que no vuelvan. Eso es gestión de deuda técnica: no solo arreglar, sino blindar. Un bug que se arregla sin test es un bug que volverá."
+Pregunta de revisor	"¿Cómo saben que no hay más bugs?" → Respuesta: "No lo sabemos. Pero los 43 tests cubren los caminos críticos (ALLOW, DENY, ESCALATE, rollback, idempotencia, multi-parámetro). Un bug en un camino no cubierto sería detectable por el sweep físico."
+Conexión curricular	Curso de Mantenimiento de Software / Refactoring.
+
+
+Acotación 7: Patrón de Separación Probabilístico-Determinista
+Campo	Contenido
+Concepto SW	Patrón de diseño nuevo para la era de la IA. Los LLMs son probabilísticos; los sistemas críticos necesitan determinismo. El patrón separa ambos mundos con un contrato.
+Evidencia en GDA-OT	"LLM propone, artefacto formal dispone". L3 (probabilístico) → L4 (determinista) → L5 (efecto).
+Frase para clase	"Este es el patrón que proponemos: el LLM puede ser tan creativo como quiera, pero sus salidas pasan por un árbitro determinista. Es como un 'code review' automático en tiempo de ejecución. No confías en el LLM; confías en el contrato."
+Pregunta de revisor	"¿No es esto solo un patrón de validación de inputs?" → Respuesta: "No. La validación de inputs es una función; el Gate es una capa arquitectónica con 5 etapas, contrato explícito, y auditoría. La diferencia es que el Gate es un artefacto de primera clase: se especifica, se testea, se versiona, se revisa."
+Conexión curricular	Curso de Patrones de Diseño / Arquitectura de Software, semana de "Patrones para IA".
+
+El "Pitch" para tres audiencias
+
+Para estudiantes (2 minutos)
+"Imaginen que tienen un sistema crítico (un PLC, un sistema de salud, un coche autónomo). Le piden a un LLM que genere una acción. El LLM es probabilístico, puede alucinar. ¿Cómo garantizan que esa acción no rompa el sistema? La respuesta no es 'hacer el LLM más seguro', sino poner un artefacto formal entre la intención y la actuación. Eso es GDA-OT: una arquitectura de software que separa lo probabilístico de lo determinista con un contrato, un gate y una auditoría."
+
+Para docentes de SW (5 minutos)
+"El paper propone un patrón arquitectónico de 7 capas para integrar componentes probabilísticos (LLMs) en sistemas deterministas. Aplica Design by Contract (Meyer), Defensive Programming (Howard), Separation of Concerns (Dijkstra), y lo valida con 43 tests, 15/15 veredictos, y una cadena SHA-256 auditable. El patrón es domain-agnostic: sirve para Modbus, para salud, para vehículos autónomos. La contribución no es la planta, es el patrón."
+
+Para revisores de IEEE (1 minuto)
+"We present GDA-OT, a seven-layer architecture that interposes a deterministic five-stage gate between an LLM's intent and an actuator's effect. The gate enforces a declarative contract, returns ALLOW/DENY/ESCALATE, and records every episode in an append-only SHA-256 chain. The prototype was validated on a Modbus/TCP pump station with 15/15 verdicts, sub-millisecond latency, and zero invariant violations. The pattern generalizes to any safety-critical software system that integrates probabilistic components."
+
+🎓 Cómo estructurar una clase de 90 minutos con GDA-OT
+Bloque	Duración	Tema	Material
+1	10 min	El problema: LLMs en sistemas críticos	Diapositiva con el "elevator pitch"
+2	15 min	Arquitectura en capas (L0–L6)	Dibujo en pizarra o Fig. 1
+3	15 min	Design by Contract + capabilities.json	Abrir el JSON en vivo
+4	15 min	El Gate de 5 etapas (E1 a E5)	Tabla II del paper
+5	10 min	V&V: Clopper-Pearson y los 43 tests	Tabla III del paper
+6	10 min	Auditoría SHA-256	Demo de verify() en vivo
+7	15 min	Discusión: ¿dónde más aplica?	Lluvia de ideas: salud, finanzas, educación
+
+Checklist para la defensa/entrevista
+□ ¿Puedo dibujar las 7 capas de memoria?
+□ ¿Puedo explicar la diferencia entre DENY y ESCALATE sin mirar?
+□ ¿Sé por qué el Gate es fail-closed?
+□ ¿Puedo explicar el Clopper-Pearson con un ejemplo simple?
+□ ¿Sé qué bug tenía el primer simulator.py y cómo se corrigió?
+□ ¿Puedo nombrar las 3 referencias clásicas de SW del paper (Meyer, Howard, Dijkstra)?
+□ ¿Puedo dar 3 dominios distintos donde aplicaría el patrón?
+
+
+Un último consejo
+Cuando te pregunten "¿esto es un paper de control industrial o de software?", la respuesta ganadora es:
+
+"Es un paper de Ingeniería de Software aplicada a un dominio crítico. La contribución no es el PLC, es el patrón arquitectónico: contract + gate + audit. Ese patrón es software puro, y es lo que se puede reutilizar en cualquier dominio."
+

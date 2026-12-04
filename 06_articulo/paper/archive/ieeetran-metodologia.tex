@@ -1,0 +1,127 @@
+% =============================================================================
+% GDA-OT -- IEEEtran blocks for the Methodology section
+% Requires in the preamble:
+%   \usepackage{booktabs}
+%   \usepackage{array}
+%   \usepackage{listings}
+%   \usepackage{xcolor}
+%   \graphicspath{{plots/}}
+% =============================================================================
+
+% -----------------------------------------------------------------------------
+% Optional: JSON dialect for listings
+% -----------------------------------------------------------------------------
+\definecolor{jsonstr}{RGB}{47,125,93}
+\definecolor{jsonnum}{RGB}{166,58,50}
+
+\lstdefinelanguage{json}{
+  sensitive=true,
+  morestring=[b]",
+  stringstyle=\color{jsonstr},
+  morekeywords={true,false,null},
+  keywordstyle=\color{jsonnum},
+}
+
+% -----------------------------------------------------------------------------
+% Table I -- Layers
+% -----------------------------------------------------------------------------
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.15}
+\caption{Responsibilities and trust status of the L0--L6 layers.}
+\label{tab:layers}
+\centering
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.7cm}>{\raggedright\arraybackslash}p{2.3cm}>{\raggedright\arraybackslash}p{2.8cm}>{\raggedright\arraybackslash}p{1.6cm}@{}}
+\toprule
+Layer & Responsibility & Artifact & Trust \\
+\midrule
+L0 & Process / plant & Modbus/TCP simulator & Untrusted \\
+L1 & Protocol binding & Declarative address and scale maps & Deterministic \\
+L2 & State acquisition & \texttt{state\_reader} & Deterministic \\
+L3 & Intent generation & \texttt{agent\_llm} (mock or OpenAI-compatible) & Untrusted \\
+L4 & Safety arbitration & \texttt{gate} (pure function) & Trusted \\
+L5 & Actuation & \texttt{actuator} & Deterministic \\
+L6 & Audit & Append-only hash-chained log & Trusted / tamper-evident \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% -----------------------------------------------------------------------------
+% Table II -- Gate stages
+% -----------------------------------------------------------------------------
+\begin{table*}[!t]
+\renewcommand{\arraystretch}{1.15}
+\caption{Deterministic Gate stages, decision question, and failure semantics.}
+\label{tab:gate-stages}
+\centering
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}p{9.0cm}>{\raggedright\arraybackslash}p{4.4cm}@{}}
+\toprule
+Stage & Question & Failure verdict \\
+\midrule
+1. Schema & Action known; agent identified; parameters complete, typed, and within declared bounds & DENY \\
+2. Authorization & Agent listed; role satisfies every threshold rule triggered by the request & DENY (unknown agent) /\newline ESCALATE (role) \\
+3. Preconditions & Current state satisfies every symbolic precondition & DENY \\
+4. Simulation & Projected state remains inside every declared safe range & DENY \\
+5. Policy & Requested change is within the maximum delta, cooldown, and rate limit & ESCALATE (delta) /\newline DENY (cooldown, rate) \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+% -----------------------------------------------------------------------------
+% Listing 1 -- Action contract
+% -----------------------------------------------------------------------------
+\begin{lstlisting}[language=json,
+  caption={Condensed catalog entry for the pump speed capability. The same entry governs schema validation, authorization, physical envelope, policy, and rollback.},
+  label={lst:contract},
+  basicstyle=\ttfamily\scriptsize,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  frame=lines,
+  rulecolor=\color{black!30},
+  xleftmargin=0pt,
+  xrightmargin=0pt,
+  aboveskip=6pt,
+  belowskip=6pt,
+  captionpos=b]
+"pump.set_speed": {
+  "gate_scope": "write", "writable": true,
+  "reversible": true,
+  "protocol_binding": {
+    "type": "holding_register", "function_code": 6,
+    "address": 40120, "scale": 0.1, "unit": "Hz"
+  },
+  "params_schema": {
+    "setpoint_hz": {"type": "number", "unit": "Hz",
+                     "min": 0, "max": 50}
+  },
+  "authorized_agents": [
+    "agent-operator-1", "agent-supervisor"
+  ],
+  "authorization_rules": [
+    {"param": "setpoint_hz", "op": ">", "limit": 38,
+     "required_role": "supervisor"}
+  ],
+  "preconditions": [
+    "tank_level_pct > 10.0", "pump_on == true"
+  ],
+  "effect_mapping": {"pump_speed_hz": "setpoint_hz"},
+  "safe_ranges": {
+    "pump_speed_hz": [15, 40],
+    "pressure_bar": [1.0, 8.0]
+  },
+  "policy": {
+    "max_delta": {"setpoint_hz": 10},
+    "state_key_map":
+      {"setpoint_hz": "pump_speed_hz"},
+    "cooldown_s": 5
+  },
+  "rollback": {
+    "action": "pump.set_speed",
+    "params":
+      {"setpoint_hz": "$previous.pump_speed_hz"}
+  }
+}
+\end{lstlisting}

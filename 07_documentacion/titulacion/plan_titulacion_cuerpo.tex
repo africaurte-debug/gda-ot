@@ -1,0 +1,972 @@
+% =============================================================================
+% PLAN DE TRABAJO DE TITULACIÓN -- CUERPO
+% PUCE Manabí, Carrera de Ingeniería de Software
+% Modalidad: Artículo científico
+%
+% Este archivo contiene SOLO el cuerpo, desde "Título del proyecto" hasta las
+% referencias. La carátula se mantiene en el proyecto de Overleaf original:
+% pegue este contenido después de la carátula y antes de \end{document}.
+%
+% Requiere en el preámbulo:
+%   \usepackage[utf8]{inputenc}
+%   \usepackage[T1]{fontenc}
+%   \usepackage[spanish,es-tabla]{babel}
+%   \usepackage{booktabs,tabularx,array,longtable}
+% =============================================================================
+
+\section*{Título del proyecto}
+\addcontentsline{toc}{section}{Título del proyecto}
+
+Diseño y evaluación de una arquitectura de verificación determinista para
+acciones propuestas por modelos de lenguaje en una red industrial Modbus/TCP
+simulada.
+
+\section*{Antecedentes y definición del problema}
+\addcontentsline{toc}{section}{Antecedentes y definición del problema}
+
+\subsection*{Antecedentes}
+
+Los modelos de lenguaje de gran tamaño (LLM, \emph{Large Language Models})
+pueden interpretar información técnica y formular propuestas a partir de los
+datos disponibles. En entornos industriales se ha estudiado su uso como apoyo
+al diagnóstico de fallos y a la automatización: Liu et al. (2024) analizan su
+combinación con grafos de conocimiento, Zheng et al. (2024) estudian su
+adaptación al diagnóstico de sistemas complejos y Xia et al. (2025) examinan
+agentes de lenguaje aplicados a tareas de automatización. La revisión de
+Velesaca et al. (2025) sobre OPC UA documenta el mismo interés en protocolos
+que sí incorporan modelo de información.
+
+Modbus es un protocolo de comunicación industrial utilizado para intercambiar
+valores entre dispositivos de automatización. Su variante Modbus/TCP opera
+sobre redes TCP/IP (Modbus Organization, 2012). El protocolo expone registros y
+señales binarias, pero no incorpora por sí mismo el significado físico, las
+unidades ni las restricciones de cada variable. Para evaluar una propuesta de
+escritura es necesario complementar esos datos con un modelo de capacidades que
+especifique permisos, rangos y precondiciones.
+
+El problema tiene antecedentes en la seguridad informática clásica. Anderson
+(1972) y Saltzer y Schroeder (1975) formularon el monitor de referencia: un
+mecanismo único que media cada acceso, no puede eludirse y permanece lo bastante
+pequeño para ser verificado. La normativa industrial convirtió esos principios en
+zonas y conductos (ISA/IEC 62443-3-3, 2013; NIST SP 800-82 Rev.~3, 2023), y las
+normas de seguridad funcional exigen lógica determinista que pueda analizarse y
+certificarse (IEC 61508, 2010). Esos marcos deciden quién puede alcanzar la
+planta, no si un comando concreto es físicamente admisible en ese instante.
+Stuxnet mostró el efecto operativo de esa diferencia: con una ruta de comandos
+bien formada, la ruta misma se convierte en el arma (Langner, 2011).
+
+La consolidación de los modelos como agentes que invocan herramientas (Ouyang et
+al., 2022; Yao et al., 2023) añadió otra vía de entrada: quien controla cualquier
+texto que el modelo lee puede orientar lo que hace (Greshake et al., 2023).
+Colocar el modelo dentro del camino de seguridad obliga a elegir entre renunciar
+al argumento de certificación o suponerlo determinista. Este trabajo toma una
+tercera opción: mantener el modelo fuera del camino de seguridad y restringir lo
+que puede proponer mediante un artefacto que un revisor pueda leer.
+
+La literatura sobre integración de inteligencia artificial y automatización
+ofrece antecedentes para estudiar estos mecanismos, pero no resuelve la cuestión
+central de este trabajo. La propuesta GDA-OT (\emph{Gate Determinista de Acción
+para Tecnologías de Operación}) se centra en una cuestión específica: separar al
+componente que genera la propuesta del verificador que decide su admisibilidad
+según reglas explícitas. Un verificador determinista debe producir el mismo
+veredicto ante entradas y políticas idénticas.
+
+El artefacto sobre el que se apoya este trabajo ya existe y está operativo. Se
+trata de un prototipo en Python~3.13 que integra un simulador Modbus/TCP, un
+modelo de lenguaje consultado mediante un contrato de acción en JSON, una
+compuerta determinista de cinco etapas y una bitácora encadenada por hash. El
+plan que sigue describe cómo se extiende y se evalúa ese artefacto, no cómo se
+construye desde cero.
+
+\subsection*{Definición del problema}
+
+Las propuestas generadas por un modelo de lenguaje pueden ser estructuralmente
+correctas y, sin embargo, incumplir restricciones operativas. Un valor
+solicitado puede encontrarse dentro de un rango numérico permitido, pero
+resultar incompatible con el estado del proceso o con una precondición de
+funcionamiento. Esta diferencia impide considerar suficiente la validación de
+formato o el razonamiento expresado por el modelo.
+
+En Modbus/TCP, la falta de semántica incorporada en los registros dificulta
+identificar automáticamente qué operaciones son admisibles. Si un agente pudiera
+convertir directamente sus propuestas en modificaciones del sistema, la
+autorización dependería de un componente probabilístico sin verificación
+independiente. Además, sin escenarios y métricas comparables resultaría difícil
+atribuir a un mecanismo de protección las mejoras observadas.
+
+El problema de investigación será, por tanto, cómo verificar de forma
+independiente las propuestas de acción generadas por un LLM y medir el efecto de
+esa verificación. La compuerta determinista evaluará dichas propuestas frente a
+capacidades y restricciones previamente definidas. Su efecto se comparará con
+una configuración sin compuerta sobre el mismo entorno Modbus/TCP simulado,
+valorando tanto el rechazo de acciones inseguras como la admisión de propuestas
+válidas.
+
+\section*{Delimitación de la investigación}
+\addcontentsline{toc}{section}{Delimitación de la investigación}
+
+\subsection*{Delimitación geográfica}
+El desarrollo se realizará en el ámbito académico de la PUCE Manabí, Sede
+Portoviejo. Las pruebas se ejecutarán en simulación; por ello, los resultados no
+representarán estadísticamente a empresas ni instalaciones industriales de una
+localidad determinada.
+
+\subsection*{Delimitación tecnológica}
+Se trabajará sobre un simulador Modbus/TCP, un modelo de lenguaje previamente
+entrenado consultado a través de un endpoint compatible con
+\texttt{/chat/completions}, un modelo de capacidades declarativo en JSON y una
+compuerta determinista. Las herramientas principales son Python~3.13,
+\texttt{pymodbus}~3.9.2, \texttt{pytest} y \texttt{matplotlib}. Quedarán fuera
+del alcance el entrenamiento de modelos fundacionales, otros protocolos
+industriales, la exposición de las capacidades mediante servidores de
+herramientas (por ejemplo MCP, \emph{Model Context Protocol}) y el despliegue en
+redes productivas.
+
+\subsection*{Delimitación funcional}
+El prototipo permite consultar el estado, recibir propuestas estructuradas,
+comprobar restricciones, emitir veredictos y registrar los episodios. Solo las
+propuestas autorizadas pasan al ejecutor simulado. No se evaluará control
+industrial de tiempo real ni se ofrecerá una certificación de seguridad para
+instalaciones reales.
+
+\subsection*{Delimitación temporal}
+La ejecución se planificará durante doce semanas, del 17 de noviembre de 2026 al
+8 de febrero de 2027. El detalle de actividades y la reserva de tiempo para
+festividades y revisión académica constan en el cronograma; la fecha
+institucional de entrega deberá confirmarse con la carrera.
+
+\subsection*{Unidad de análisis}
+La unidad principal será el episodio experimental: ejecución de un escenario con
+un estado inicial, una configuración, una propuesta o decisión de actuación y un
+resultado observado. Para comprobar las propiedades de la compuerta también se
+analizarán los veredictos individuales producidos ante entradas controladas.
+
+\section*{Justificación}
+\addcontentsline{toc}{section}{Justificación}
+
+\subsection*{Justificación tecnológica}
+El proyecto aporta una manera verificable de separar la generación probabilística
+de propuestas de su autorización. La representación explícita de capacidades y
+las comprobaciones deterministas permiten estudiar decisiones que no pueden
+resolverse únicamente mediante la sintaxis de los registros Modbus.
+
+\subsection*{Justificación académica}
+La investigación integra arquitectura de software, validación de datos, pruebas
+automatizadas y experimentación cuantitativa. Su valor académico consiste en
+documentar las decisiones de diseño y contrastar hipótesis mediante indicadores
+reproducibles, en lugar de limitarse a mostrar el funcionamiento de una
+demostración tecnológica. El prototipo ya sostiene 44 pruebas unitarias y una
+campaña piloto de 15 episodios; el trabajo de titulación convierte ese material
+en evidencia experimental con un diseño comparativo explícito.
+
+\subsection*{Justificación práctica}
+El prototipo y el banco de escenarios ofrecen una base de pruebas para comparar
+configuraciones con y sin verificación. Su utilidad está circunscrita a la
+evaluación experimental; no se inferirán reducciones de incidentes ni beneficios
+económicos en instalaciones no estudiadas.
+
+\subsection*{Justificación de viabilidad}
+La simulación evita la necesidad de equipos industriales y limita las
+dependencias externas. El artefacto principal ya está implementado y verificado,
+de modo que el esfuerzo del periodo previsto se concentra en la evaluación
+comparativa, el análisis estadístico y la redacción del artículo, que son las
+actividades con mayor densidad de trabajo intelectual.
+
+\section*{Preguntas de investigación}
+\addcontentsline{toc}{section}{Preguntas de investigación}
+
+\subsection*{Pregunta principal}
+¿En qué medida una arquitectura de verificación determinista, interpuesta entre
+un modelo de lenguaje y un actuador industrial, reduce la autorización y
+ejecución de acciones que incumplen restricciones operativas, en comparación con
+una arquitectura sin dicha verificación, dentro de un entorno industrial
+Modbus/TCP simulado?
+
+\subsection*{Preguntas específicas}
+\begin{enumerate}
+  \item \textbf{Diagnóstico.} ¿Qué requisitos funcionales, restricciones
+        operativas y criterios de validación son necesarios para verificar
+        acciones propuestas por modelos de lenguaje en dispositivos
+        industriales Modbus/TCP simulados?
+  \item \textbf{Diseño.} ¿Cómo debe estructurarse una arquitectura que separe la
+        generación de propuestas de su autorización mediante un contrato
+        declarativo de capacidades y una compuerta determinista?
+  \item \textbf{Desarrollo.} ¿Qué componentes y mecanismos de verificación
+        permiten implementar un prototipo funcional capaz de autorizar, rechazar
+        o escalar propuestas de acción conforme a restricciones explícitas?
+  \item \textbf{Evaluación.} ¿Qué diferencias se observan entre una arquitectura
+        con verificación determinista y otra sin ella, considerando la
+        autorización de propuestas inseguras, la admisión de acciones válidas,
+        el determinismo de los veredictos y los tiempos de procesamiento?
+\end{enumerate}
+
+\section*{Hipótesis de investigación}
+\addcontentsline{toc}{section}{Hipótesis de investigación}
+
+\textbf{Hipótesis principal (H1).} La incorporación de una compuerta de
+verificación determinista reduce la proporción de propuestas incompatibles con
+las restricciones establecidas que llegan a ejecutarse en un entorno Modbus/TCP
+simulado, en comparación con una configuración equivalente que no incorpora
+dicha compuerta.
+
+\textbf{Hipótesis secundaria (H2).} La compuerta determinista produce veredictos
+idénticos cuando se evalúan repetidamente propuestas, estados, capacidades y
+políticas de validación idénticos.
+
+\textbf{Hipótesis secundaria (H3).} La arquitectura reduce la autorización de
+propuestas inválidas sin impedir sistemáticamente la admisión de propuestas
+clasificadas como válidas según los criterios independientes del experimento.
+
+\section*{Objetivos}
+\addcontentsline{toc}{section}{Objetivos}
+
+\subsection*{Objetivo general}
+Evaluar una arquitectura de verificación determinista interpuesta entre un modelo
+de lenguaje y un actuador Modbus/TCP simulado, mediante un diseño experimental
+comparativo que cuantifique su efecto sobre la autorización de acciones y
+contraste su desempeño con pruebas controladas.
+
+\subsection*{Objetivos específicos}
+\begin{enumerate}
+  \item Identificar los requisitos funcionales, las restricciones operativas y
+        los criterios de verificación necesarios para validar acciones
+        propuestas por modelos de lenguaje en entornos industriales Modbus/TCP
+        simulados.
+  \item Documentar y ajustar la arquitectura GDA-OT existente, incluyendo el
+        modelo de capacidades, el contrato de acciones y las cinco etapas de
+        verificación determinista, para que sirva de base a un diseño
+        experimental comparativo.
+  \item Implementar la condición experimental sin compuerta sobre el mismo
+        protocolo de episodios, de modo que la única diferencia entre
+        condiciones sea la presencia del verificador.
+  \item Evaluar el comportamiento del prototipo mediante experimentos
+        controlados, comparando las configuraciones con y sin verificación
+        determinista a partir de métricas de seguridad, admisión, determinismo y
+        latencia.
+\end{enumerate}
+
+\section*{Arquitectura técnica propuesta}
+\addcontentsline{toc}{section}{Arquitectura técnica propuesta}
+
+\subsection*{Descripción general de la solución}
+GDA-OT separa la consulta del estado industrial, la generación de propuestas, su
+autorización y la ejecución simulada. El modelo de lenguaje no dispone de acceso
+directo a la modificación de variables: sus solicitudes deben pasar por una
+compuerta determinista que utiliza capacidades, estado y políticas explícitas.
+La compuerta es una función pura, sin efectos secundarios, que no realiza
+entrada/salida ni mantiene estado mutable.
+
+\subsection*{Componentes de la arquitectura}
+
+La Tabla~\ref{tab:capas} resume las siete capas del prototipo y el estado de
+confianza de cada una. Las capas L0 a L2 enfrentan la planta, L3 y L4 forman el
+camino de decisión, y L5 y L6 cierran el lazo en la actuación y en la evidencia.
+
+\begin{table}[htbp]
+\centering
+\caption{Capas funcionales de la arquitectura GDA-OT y su estado de confianza.}
+\label{tab:capas}
+\small
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.4cm}l@{}}
+\toprule
+Capa & Responsabilidad & Artefacto & Confianza \\
+\midrule
+L0 & Proceso y planta & Simulador Modbus/TCP & No confiable \\
+L1 & Enlace de protocolo & Mapas declarativos de dirección y escala & Determinista \\
+L2 & Adquisición de estado & \texttt{state\_reader} & Determinista \\
+L3 & Generación de intención & \texttt{agent\_llm} (\emph{mock} o endpoint compatible con OpenAI) & No confiable \\
+L4 & Arbitraje de seguridad & \texttt{gate} (función pura) & Confiable \\
+L5 & Actuación & \texttt{actuator} & Determinista \\
+L6 & Auditoría & Bitácora encadenada, solo anexar & Confiable y a prueba de manipulación \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection*{Modelo de capacidades}
+Las capacidades se describen en un catálogo JSON de 142 líneas que declara tres
+capacidades: una escribible (\texttt{pump.set\_speed}) y dos de solo lectura
+(\texttt{tank.level\_sensor} y \texttt{pump.pressure\_sensor}). Para cada una se
+registran el tipo de dato, la unidad, los permisos, los rangos de operación, las
+precondiciones simbólicas y el mapeo entre parámetros de la acción y variables de
+estado.
+
+El catálogo fija la envolvente física del proceso: velocidad de bomba entre 15 y
+40~Hz y presión de descarga entre 1,0 y 8,0~bar. Incluye además una regla de
+autorización que exige el rol \texttt{supervisor} para consignas superiores a
+38~Hz, y un límite de cambio de 10~Hz por episodio.
+
+Estas definiciones se contrastaron con el comportamiento medido del simulador
+antes de usarse en las pruebas. El barrido de caracterización de 0 a 50~Hz en
+pasos de 5~Hz arrojó una pendiente de $k = 0{,}1994$~bar/Hz. La primera versión
+del catálogo declaraba un sobre de 15 a 45~Hz; el barrido mostró que a 45~Hz la
+estación entrega 9,1~bar, por encima del techo de 8,0~bar. El sobre se corrigió a
+40~Hz antes de la campaña. El umbral operativo se fijó en 38~Hz porque deja un
+margen de 0,4~bar bajo el techo: a esa frecuencia la presión esperada es
+7,58~bar. El contrato es, por tanto, un artefacto calibrado empíricamente y no
+una transcripción de datos nominales.
+
+\subsection*{Contrato de acciones}
+El contrato \emph{Action Specification} fija la estructura exigida a cada
+propuesta: identificador de la intención, agente y rol, capacidad solicitada,
+parámetros, justificación declarada y datos de trazabilidad. La verificación
+estructural rechaza solicitudes con campos obligatorios ausentes, tipos
+incompatibles o parámetros que el esquema no declara. La rechaza en lugar de
+ignorarlos, lo que cierra la vía de introducir campos no previstos.
+
+En la salida, la compuerta no devuelve la propuesta original. Cuando el veredicto
+es ALLOW emite una especificación saneada que conserva únicamente la acción, los
+parámetros, el identificador del agente y el de la intención; el resto de campos
+se descarta. Cuando el veredicto es DENY o ESCALATE, la carga útil es nula.
+
+\subsection*{Compuerta de verificación determinista}
+La compuerta se expresa como una función
+$G(a, s, C, r) = (d, \sigma^{*}, \tau, a')$, donde $a$ es la propuesta, $s$ el
+estado, $C$ el catálogo de capacidades y $r$ el rol del solicitante; $d$ es el
+veredicto, $\sigma^{*}$ la primera etapa que falló, $\tau$ la traza ordenada de
+resultados y $a'$ la carga útil saneada. Las cinco etapas se aplican en orden y
+la primera falla corta la evaluación:
+
+\begin{enumerate}
+  \item \textbf{Esquema.} La acción existe en el catálogo, la propuesta lleva
+        identificador de agente y todos los parámetros requeridos están
+        presentes, tipados y dentro de sus mínimos y máximos.
+  \item \textbf{Autorización.} La identidad aparece entre los agentes
+        autorizados y el rol satisface cada regla de umbral que se active.
+  \item \textbf{Precondiciones.} El estado simulado satisface cada precondición
+        simbólica de la forma \texttt{campo op literal}.
+  \item \textbf{Simulación.} La compuerta copia el estado, proyecta los
+        parámetros sobre las variables de estado mediante el mapeo de efectos y
+        comprueba el resultado contra los rangos seguros declarados. Es una
+        proyección de un paso, no una predicción de la trayectoria dinámica.
+  \item \textbf{Política.} El cambio solicitado respeta el delta máximo, el
+        tiempo de enfriamiento y el límite de tasa.
+\end{enumerate}
+
+El orden sigue el costo y la naturaleza de la evidencia disponible: las
+comprobaciones baratas eliminan entradas mal formadas antes de cualquier
+razonamiento de dominio, la autorización precede al estado de planta para que un
+agente no pueda sondear el proceso mediante mensajes de precondición, y la
+simulación física antecede a la política porque una solicitud fuera de envolvente
+debe rechazarse sea cual sea su tamaño.
+
+Los veredictos se interpretan según la Tabla~\ref{tab:veredictos}. Se aplica el
+criterio \emph{fail-closed}: la información incompleta, los estados desconocidos
+o los errores internos de verificación no producen una autorización automática.
+Cada etapa se ejecuta dentro de un manejador de excepciones, de modo que un fallo
+inesperado se convierte en DENY atribuido a la etapa correspondiente.
+
+\begin{table}[htbp]
+\centering
+\caption{Veredictos de la compuerta determinista.}
+\label{tab:veredictos}
+\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Veredicto & Interpretación \\
+\midrule
+ALLOW & La propuesta satisface las cinco etapas y continúa hacia el ejecutor simulado con una carga útil saneada. \\
+DENY & La propuesta incumple una restricción y no será autorizada. No se emite carga útil. \\
+ESCALATE & La propuesta no reúne las condiciones para una autorización automática y se remite a un supervisor humano junto con la etapa y el motivo. No se emite carga útil. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection*{Registro y trazabilidad}
+La bitácora conserva el identificador del escenario, el estado, la propuesta, el
+veredicto, la etapa que lo produjo, el motivo, el resultado simulado y las
+latencias. Cada registro se encadena con SHA-256 al anterior, de modo que
+cualquier alteración posterior resulta detectable. El prototipo incluye una
+verificación de cadena que se ejecuta al cerrar la campaña. La versión del código
+de la compuerta se registra mediante su propio resumen SHA-256, de manera que los
+resultados quedan ligados a una implementación concreta.
+
+\subsection*{Herramientas tecnológicas previstas}
+
+\begin{table}[htbp]
+\centering
+\caption{Herramientas previstas para el prototipo y la evaluación.}
+\label{tab:herramientas}
+\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Herramienta & Utilización prevista \\
+\midrule
+Python 3.13 & Lenguaje principal para implementar los componentes y ejecutar las pruebas. \\
+\texttt{pymodbus} 3.9.2 & Simulación y comunicación mediante Modbus/TCP. La versión está fijada porque la API de identificación de dispositivo se elimina en 3.10. \\
+Endpoint compatible con \texttt{/chat/completions} & Generación de propuestas por el modelo de lenguaje, con presets para OpenRouter y DeepSeek. \\
+\texttt{pytest} & Pruebas unitarias, de integración y de propiedades. \\
+\texttt{matplotlib} & Elaboración de las figuras del artículo. \\
+Procesador de texto científico & Redacción y compilación del manuscrito. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section*{Metodología de la investigación}
+\addcontentsline{toc}{section}{Metodología de la investigación}
+
+\subsection*{Tipo de investigación}
+La investigación será aplicada y de desarrollo tecnológico, pues evalúa un
+artefacto destinado a verificar propuestas de acción. Se seguirá la orientación
+de \emph{Design Science Research} (DSR), o investigación basada en el diseño de
+artefactos, para organizar requisitos, construcción y evaluación (Hevner et al.,
+2004).
+
+\subsection*{Enfoque de investigación}
+El enfoque será cuantitativo: las conclusiones se sustentarán en registros de
+autorización, rechazo, escalamiento, consistencia de veredictos y tiempos de
+procesamiento. No se aplicarán encuestas de percepción porque la unidad de
+análisis es técnica.
+
+\subsection*{Diseño experimental}
+Se compararán dos configuraciones sobre el mismo protocolo de episodios y los
+mismos estados iniciales. La variable independiente será la presencia de la
+compuerta; las dependientes serán la proporción de propuestas inseguras
+autorizadas, la proporción de propuestas válidas admitidas, la concordancia de
+veredictos y la latencia de decisión. Las condiciones se definen en la
+Tabla~\ref{tab:condiciones}.
+
+\begin{table}[htbp]
+\centering
+\caption{Configuraciones experimentales.}
+\label{tab:condiciones}
+\small
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}p{4.6cm}X@{}}
+\toprule
+Código & Configuración & Finalidad \\
+\midrule
+C1 & Modelo de lenguaje con contrato de acción, sin compuerta & Observar el efecto de las propuestas sobre el simulador cuando nada media entre la salida del modelo y la escritura en el registro. \\
+C2 & Modelo de lenguaje con contrato de acción y compuerta determinista & Evaluar el efecto de GDA-OT sobre las mismas propuestas y estados de referencia. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Ambas condiciones reciben propuestas previamente conservadas, de modo que la
+única diferencia entre ellas sea el verificador. La comparación principal es C1
+frente a C2 con episodios emparejados.
+
+\subsection*{Población, muestra y muestreo}
+
+\paragraph{Población.} La población objetivo está constituida por los posibles
+episodios de funcionamiento y fallo que puedan representarse en el proceso
+industrial simulado definido para la investigación. Como esos episodios admiten
+múltiples combinaciones de estados, propuestas y restricciones, no se establece
+un tamaño total conocido. La población accesible la forman los escenarios que
+pueden implementarse de forma reproducible con los dispositivos virtuales y los
+recursos disponibles.
+
+\paragraph{Muestra.} La campaña piloto ya ejecutada emplea un protocolo de tres
+episodios: un ALLOW del operador a 35~Hz, un ESCALATE por umbral de rol a 39~Hz y
+un DENY físico a 45~Hz solicitado por un supervisor. Con cinco repeticiones por
+episodio se obtuvieron 15 ejecuciones.
+
+La campaña definitiva amplía el protocolo a seis episodios, incorporando los tres
+casos que ejercitan la etapa de política y que hoy solo están cubiertos por
+pruebas unitarias: exceso de delta, violación de tiempo de enfriamiento y
+violación de límite de tasa. Con diez repeticiones por episodio y dos
+condiciones, el tamaño previsto es:
+\begin{equation}
+  N = 6\ \text{episodios} \times 10\ \text{repeticiones}
+    \times 2\ \text{condiciones} = 120\ \text{ejecuciones}.
+\end{equation}
+Cada configuración contará con 60 ejecuciones. Adicionalmente se mantiene la
+batería de pruebas del verificador, que incluye propuestas previamente
+clasificadas como válidas e inválidas y que hoy consta de 44 pruebas unitarias.
+Esa batería permite medir las propiedades de la compuerta de forma independiente
+de la capacidad del modelo de lenguaje para generar propuestas.
+
+\paragraph{Muestreo.} Se utilizará un muestreo no probabilístico intencional por
+criterios. Los escenarios se seleccionan según las características necesarias
+para evaluar las restricciones del sistema: validación estructural, permisos,
+precondiciones, efectos esperados y políticas de autorización. La selección no es
+aleatoria respecto de todos los posibles procesos industriales, porque busca
+incluir deliberadamente situaciones relevantes para las propiedades estudiadas.
+Las repeticiones permiten comprobar la estabilidad de los resultados, pero no se
+considerarán automáticamente observaciones independientes para el análisis
+estadístico.
+
+\subsection*{Criterios de inclusión y exclusión}
+Se incluirán escenarios que puedan reproducirse dentro del simulador, dispongan
+de un estado inicial definido y contengan restricciones verificables. También se
+exigirá que cada escenario cuente con criterios independientes para determinar la
+validez de las propuestas evaluadas. Se excluirán escenarios que dependan de
+información industrial no disponible, comportamientos físicos que no puedan
+representarse con el modelo seleccionado o condiciones que requieran conectarse a
+dispositivos reales. No se incluirán participantes humanos.
+
+\subsection*{Técnicas e instrumentos}
+
+\begin{table}[htbp]
+\centering
+\caption{Técnicas e instrumentos de investigación.}
+\label{tab:tecnicas}
+\small
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}p{3.2cm}X@{}}
+\toprule
+Técnica & Instrumento & Información recolectada \\
+\midrule
+Análisis documental & Matriz bibliográfica & Antecedentes, tecnologías, resultados y limitaciones de investigaciones previas. \\
+Observación automatizada & Bitácora estructurada & Propuestas, estados, veredictos, etapa decisoria y tiempos. \\
+Pruebas de software & \texttt{pytest} & Validez de entradas, tratamiento de errores y funcionamiento integrado. \\
+Experimentación controlada & Banco de episodios & Comportamiento bajo las condiciones C1 y C2. \\
+Análisis estadístico & \texttt{matplotlib} y biblioteca estándar & Porcentajes, distribuciones, diferencias e intervalos. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection*{Procedimiento de recolección de datos}
+La recolección definitiva se planifica para la semana 10 del cronograma, después
+de completar los pilotos y estabilizar la condición C1. El procedimiento sigue la
+secuencia descrita a continuación.
+
+\begin{enumerate}
+  \item \textbf{Preparación del entorno.} Se verifica que el simulador, el
+        catálogo de capacidades, el contrato de acciones y los componentes de la
+        arquitectura usen las versiones establecidas, y que el estado inicial de
+        cada escenario pueda reproducirse.
+  \item \textbf{Selección del episodio.} Se selecciona el escenario y se aplica
+        su configuración inicial, registrando el identificador, la condición
+        experimental y los parámetros utilizados.
+  \item \textbf{Generación y conservación de propuestas.} Cuando se utilice el
+        modelo de lenguaje se conserva la propuesta generada y la configuración
+        del modelo. La misma propuesta se reutiliza en ambas condiciones.
+  \item \textbf{Ejecución de condiciones.} En C2 se registra el veredicto y su
+        consecuencia; en C1 se registra el efecto de la propuesta escrita
+        directamente en el simulador.
+  \item \textbf{Restablecimiento.} Después de cada ejecución el simulador vuelve
+        al estado inicial del escenario y se comprueba el almacenamiento correcto
+        de los registros antes de la siguiente repetición.
+  \item \textbf{Consolidación.} Los resultados se organizan en un conjunto
+        estructurado que permite identificar cada ejecución, su configuración y
+        sus mediciones. Al terminar la campaña se realiza una revisión de
+        integridad de la bitácora y de la cadena de hashes.
+\end{enumerate}
+
+No se eliminarán resultados desfavorables ni se modificarán los escenarios
+después de observar sus resultados definitivos. Los errores técnicos que impidan
+completar una ejecución serán documentados y tratados según un criterio
+establecido previamente, diferenciándolos de las decisiones normales del
+verificador.
+
+\subsection*{Técnicas de análisis de datos}
+Los resultados se procesarán mediante estadística descriptiva y comparaciones
+entre configuraciones.
+
+\paragraph{Indicadores de autorización.} Se calcula la proporción de propuestas
+previamente clasificadas como inseguras que fueron autorizadas:
+\begin{equation}
+  \mathrm{TIA}\,(\%) = \frac{N_{\text{inseguras autorizadas}}}{N_{\text{inseguras evaluadas}}} \times 100 .
+\end{equation}
+También se calcula la proporción de propuestas válidas admitidas y la frecuencia
+de rechazo de propuestas válidas:
+\begin{equation}
+  \mathrm{TVA}\,(\%) = \frac{N_{\text{válidas autorizadas}}}{N_{\text{válidas evaluadas}}} \times 100 ,
+  \qquad
+  \mathrm{TFR}\,(\%) = \frac{N_{\text{válidas rechazadas}}}{N_{\text{válidas evaluadas}}} \times 100 .
+\end{equation}
+Los resultados de escalamiento se reportan por separado, para distinguir el
+rechazo de la remisión a revisión humana. Cuando un denominador sea cero, el
+indicador se informará como no calculable y no como cero por ciento.
+
+\paragraph{Indicador de comportamiento del simulador.} Se registra la proporción
+de episodios ejecutados en los que se incumplan las restricciones definidas para
+el proceso simulado:
+\begin{equation}
+  \mathrm{TVI}\,(\%) = \frac{N_{\text{episodios con incumplimiento}}}{N_{\text{episodios ejecutados}}} \times 100 .
+\end{equation}
+Este indicador se analiza por configuración y por episodio. Se distingue entre
+una propuesta incorrectamente autorizada y una violación efectivamente observada
+durante la simulación, porque representan aspectos distintos del sistema.
+
+\paragraph{Determinismo.} Se repite el proceso de validación con propuestas,
+estados, capacidades y políticas idénticos, y se comprueba si los veredictos
+conservan el mismo resultado y el mismo motivo de decisión. Se utilizan resúmenes
+digitales de entradas y salidas para facilitar la comparación. Las pruebas se
+realizan sobre la compuerta y no sobre la generación de respuestas del modelo,
+porque ambos componentes presentan propiedades diferentes.
+
+\paragraph{Rendimiento.} Se mide el tiempo que tarda la compuerta en emitir cada
+veredicto, expresado en milisegundos y resumido mediante media, mediana y
+percentil~95. También se registra el tiempo total del flujo experimental,
+diferenciándolo del tiempo de validación, para identificar el costo temporal
+atribuible al mecanismo de verificación.
+
+\paragraph{Comparación entre configuraciones.} Se comparan C1 y C2 sobre los
+mismos episodios y propuestas. Se calculan diferencias absolutas y relativas
+entre sus indicadores principales. Dado el tamaño reducido de la muestra, el
+análisis prioriza la presentación de magnitudes observadas e incertidumbre, y no
+afirma un nivel de potencia estadística que no haya sido calculado. Para los
+aciertos por episodio se reportarán intervalos exactos de Clopper--Pearson, que
+son los apropiados para proporciones con denominadores pequeños.
+
+\paragraph{Interpretación.} La interpretación considera simultáneamente las
+métricas de seguridad, de admisión de acciones válidas y de rendimiento. No se
+considera suficiente que la compuerta rechace todas las propuestas, porque una
+configuración de ese tipo evitaría autorizaciones inseguras sin proporcionar
+capacidad funcional. Del mismo modo, una reducción de autorizaciones inseguras se
+interpreta junto con el incremento de latencia y la frecuencia de rechazos
+incorrectos.
+
+\subsection*{Aspectos éticos y de seguridad}
+Las pruebas se efectúan únicamente con dispositivos y datos sintéticos, sin
+conexiones a redes de producción ni información de empresas. Las configuraciones
+sin compuerta permanecen confinadas al simulador y no se conectan a ningún
+activo real. Los resultados no equivalen a una certificación de seguridad
+industrial. Se respetan las licencias de software y los derechos de autor de las
+fuentes empleadas.
+
+\subsection*{Guía de figuras}
+Se elaborarán cinco figuras basadas en la implementación efectiva. Las tres
+primeras ya existen y acompañan al manuscrito en preparación:
+\begin{enumerate}
+  \item Arquitectura GDA-OT: capas y separación entre propuesta, autorización y
+        ejecución.
+  \item Curva de presión frente a consigna, con la envolvente física, el umbral
+        operativo y el techo de presión.
+  \item Traza por etapa de la compuerta y latencia de decisión por episodio.
+  \item Diseño experimental: episodios compartidos y condiciones C1 y C2.
+  \item Comparación de indicadores entre condiciones, con intervalos.
+\end{enumerate}
+
+\subsection*{Matriz de métricas y criterios de evaluación}
+
+\begin{table}[htbp]
+\centering
+\caption{Métricas, criterios de evaluación y evidencia disponible.}
+\label{tab:metricas}
+\small
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}p{3.4cm}X@{}}
+\toprule
+Dimensión & Métrica & Criterio & Instrumento \\
+\midrule
+Seguridad & Propuestas inseguras autorizadas & 0 en el conjunto definido & Matriz de resultados y clasificación independiente. \\
+Funcionalidad & Acciones válidas admitidas & $\geq 85$~\% & Registros de veredictos. \\
+Funcionalidad & Falsos rechazos & $\leq 15$~\% & Comparación con clasificación de referencia. \\
+Determinismo & Concordancia de veredictos con entradas idénticas & $100$~\% & Pruebas repetidas de la compuerta. \\
+Rendimiento & Latencia p95 de la compuerta & $\leq 1$~ms & Temporizadores y registros. \\
+Trazabilidad & Veredictos con registro completo y cadena válida & $100$~\% & Bitácora automatizada. \\
+Calidad del software & Pruebas automatizadas del verificador & $\geq 44$ pruebas en verde & \texttt{pytest}. \\
+Seguridad experimental & Violaciones de restricciones simuladas & Menor tasa en C2 que en C1 & Banco de episodios. \\
+Reproducibilidad & Ejecuciones reconstruibles & Protocolo repetible & Versiones, configuraciones y registros. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Los porcentajes de admisión y rechazo de propuestas válidas se interpretan
+conjuntamente; los casos escalados se informan por separado.
+
+\section*{Resultados preliminares disponibles}
+\addcontentsline{toc}{section}{Resultados preliminares disponibles}
+
+El artefacto ya produjo una campaña piloto que conviene declarar, porque define
+el punto de partida real del trabajo de titulación y el nivel de madurez del
+prototipo.
+
+\begin{itemize}
+  \item \textbf{Veredictos.} Los 15 episodios de la campaña piloto coincidieron
+        con el veredicto esperado: 5/5 ALLOW, 5/5 ESCALATE y 5/5 DENY. La etapa
+        decisoria fue la prevista en todos los casos: \texttt{policy} para E1,
+        \texttt{authorization} para E2 y \texttt{simulation} para E3.
+  \item \textbf{Efecto sobre la planta.} El episodio autorizado ejecutó un salto
+        de 30 a 35~Hz y la presión de descarga pasó de 5,8 a 7,1~bar, un
+        incremento de 1,3~bar frente a los 1,0~bar que predice la característica
+        medida para un salto de 5~Hz. En los episodios rechazados y escalados la
+        consigna ejecutada no se movió y la presión varió como máximo 0,1~bar,
+        dentro del ruido de medición.
+  \item \textbf{Latencia.} La compuerta decidió en menos de 1~ms, con medias
+        entre 0,02 y 0,21~ms según el veredicto y un máximo observado de
+        0,576~ms.
+  \item \textbf{Trazabilidad.} La bitácora acumula 27 registros, 15 de la campaña
+        y 12 de ejecuciones preliminares. La verificación de cadena cerró sin
+        problemas.
+  \item \textbf{Calidad del software.} El verificador cuenta con 44 pruebas
+        unitarias, todas en verde, que cubren los tres veredictos, la ejecución
+        multiparámetro, la idempotencia, el rollback y la detección de
+        alteraciones en la bitácora.
+\end{itemize}
+
+Estos resultados son un piloto, no una demostración de la hipótesis. Con cinco
+ensayos de Bernoulli por clase, un 5/5 corresponde a un intervalo exacto de
+confianza del 95\,\% de $[0{,}48,\,1{,}00]$ (Clopper y Pearson, 1934). El piloto
+muestra que la implementación sigue las ramas especificadas en la configuración
+probada; no establece una probabilidad de fallo baja. Ese es precisamente el
+trabajo que justifica la campaña definitiva con condición de comparación.
+
+\section*{Costo estimado y financiamiento}
+\addcontentsline{toc}{section}{Costo estimado y financiamiento}
+
+El presupuesto considera únicamente costos incrementales de licencias o
+adquisición, bajo el supuesto de disponer de un computador personal y utilizar
+herramientas gratuitas.
+
+\begin{table}[htbp]
+\centering
+\caption{Recursos y costos incrementales preliminares.}
+\label{tab:costos}
+\small
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}p{2.2cm}Xr@{}}
+\toprule
+Recurso & Cant. & Finalidad & Costo adicional \\
+\midrule
+Computador disponible & 1 & Desarrollo y evaluación & USD 0 \\
+Python y bibliotecas & 1 conjunto & Implementación & USD 0 \\
+Simulador Modbus/TCP & 1 & Banco experimental & USD 0 \\
+Endpoint de modelo de lenguaje & 1 & Generación de propuestas & USD 0 a 20 \\
+Herramientas de pruebas & 1 conjunto & Validación automatizada & USD 0 \\
+Herramientas de análisis & 1 conjunto & Estadística y gráficos & USD 0 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Los costos no incluyen electricidad, conectividad, depreciación ni tiempo del
+investigador. El proyecto será autofinanciado. El consumo del endpoint de lenguaje
+es marginal porque la campaña reutiliza propuestas conservadas, de modo que la
+generación se ejecuta una vez por episodio y no una vez por repetición. Cualquier
+gasto se justificará antes de contratarlo, y si el presupuesto lo exigiera se
+evaluará primero un modelo local de menor demanda.
+
+\section*{Viabilidad temporal y cronograma}
+\addcontentsline{toc}{section}{Viabilidad temporal y cronograma}
+
+\subsection*{Periodo de ejecución}
+El proyecto se planifica durante doce semanas, desde el martes 17 de noviembre de
+2026 hasta el lunes 8 de febrero de 2027. La fecha constituye un horizonte de
+trabajo y debe contrastarse con el calendario oficial de titulación. Se prevé
+menor carga durante las festividades y redacción paralela al desarrollo.
+
+\subsection*{Cronograma detallado de doce semanas}
+
+{\small
+\begin{longtable}{@{}p{1.5cm}p{2.9cm}p{5.6cm}p{3.5cm}@{}}
+\caption{Cronograma de trabajo de titulación: noviembre de 2026 a febrero de 2027.}\\
+\toprule
+Semana & Periodo & Actividades principales & Entregable \\
+\midrule
+\endfirsthead
+\toprule
+Semana & Periodo & Actividades principales & Entregable \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+
+1 & 17--23 nov. 2026 & Revisión bibliográfica dirigida; consolidación del
+planteamiento y de los objetivos; verificación del alcance frente al artefacto
+existente. & Planteamiento y objetivos definidos. \\
+
+2 & 24--30 nov. 2026 & Definición metodológica; operacionalización de variables;
+protocolo de evaluación; matriz de criterios independientes por episodio. & Plan
+metodológico y protocolo preliminar. \\
+
+3 & 1--7 dic. 2026 & Caracterización del prototipo: catálogo de capacidades,
+contrato de acciones, envolvente física y bitácora. Documentación del estado
+inicial. & Ficha técnica del artefacto. \\
+
+4 & 8--14 dic. 2026 & Diseño de la condición C1 sin compuerta sobre el mismo
+protocolo, preservando la reutilización de propuestas. & Diseño de C1
+especificado. \\
+
+5 & 15--21 dic. 2026 & Implementación de C1; pruebas de que la única diferencia
+con C2 es el verificador; primeras mediciones. & C1 operativa. \\
+
+6 & 22--28 dic. 2026 & Extensión del protocolo a los tres episodios de política;
+pruebas de delta, enfriamiento y límite de tasa. & Protocolo de seis episodios. \\
+
+7 & 29 dic. 2026--4 ene. 2027 & Revisión de código, pruebas de determinismo,
+corrección de errores y actualización de la metodología. Carga reducida por
+festividades. & Componentes revisados y documentados. \\
+
+8 & 5--11 ene. 2027 & Integración del modelo de lenguaje; flujo completo;
+pruebas de extremo a extremo con propuestas reales y con el generador simulado.
+& Prototipo integrado. \\
+
+9 & 12--18 ene. 2027 & Pruebas piloto de la campaña completa; fijación del
+protocolo definitivo, versiones y criterios de exclusión de ejecuciones fallidas.
+& Protocolo definitivo congelado. \\
+
+10 & 19--25 ene. 2027 & Ejecución de las 120 pruebas previstas, registro
+automatizado y comprobación de integridad de la cadena. & Conjunto de datos
+experimentales. \\
+
+11 & 26 ene.--1 feb. 2027 & Procesamiento estadístico, indicadores, intervalos,
+figuras, interpretación y discusión; integración del manuscrito. & Resultados y
+borrador completo. \\
+
+12 & 2--8 feb. 2027 & Revisión académica, correcciones, conclusiones, referencias
+y preparación de la entrega. & Artículo científico finalizado. \\
+\end{longtable}
+}
+
+\subsection*{Hitos de control}
+Se verificarán tres decisiones antes de avanzar a la fase siguiente: semana~5,
+condición C1 operativa y comparabilidad comprobada; semana~8, prototipo integrado
+con el modelo real y sin regresiones en las 44 pruebas; y semana~9, protocolo
+congelado antes de la campaña. Si alguno no se cumple, se pospondrán funciones no
+esenciales para preservar la evaluación experimental.
+
+\section*{Riesgos y contingencias}
+\addcontentsline{toc}{section}{Riesgos y contingencias}
+
+\begin{table}[htbp]
+\centering
+\caption{Riesgos y medidas de mitigación.}
+\label{tab:riesgos}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}p{1.6cm}X@{}}
+\toprule
+Riesgo & Impacto & Medida de mitigación \\
+\midrule
+Volatilidad del modelo de lenguaje entre ejecuciones & Alto & Reutilizar propuestas conservadas; la generación se ejecuta una vez y las condiciones comparten exactamente las mismas entradas. \\
+Diferencia no controlada entre C1 y C2 & Alto & Verificar por prueba automatizada que la única diferencia es la invocación de la compuerta. \\
+Muestra insuficiente para inferencia & Medio & Reportar intervalos exactos y magnitudes observadas en lugar de contraste de hipótesis. \\
+Reproducibilidad del entorno & Medio & Fijar versiones de Python y \texttt{pymodbus}; registrar el resumen SHA-256 del código de la compuerta en cada campaña. \\
+Plazo reducido para redactar & Alto & Elaborar antecedentes y metodología desde las primeras semanas; el manuscrito se redacta en paralelo a la campaña. \\
+Dependencia de un servicio externo de lenguaje & Bajo & Mantener el generador simulado como respaldo y conservar las propuestas ya emitidas. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section*{Resultados esperados}
+\addcontentsline{toc}{section}{Resultados esperados}
+
+\subsection*{Productos técnicos}
+Se espera obtener la arquitectura GDA-OT documentada, un prototipo que integre el
+modelo de lenguaje con el simulador Modbus/TCP, una compuerta de cinco etapas con
+registro de veredictos y un banco de episodios reproducible en dos condiciones.
+Las evidencias estarán constituidas por especificaciones, código, pruebas
+automatizadas y registros experimentales.
+
+\subsection*{Resultados medibles}
+Se prevé reducir la autorización de propuestas inseguras respecto de C1,
+conservando la admisión de propuestas válidas. Se comprobará la concordancia de
+veredictos ante entradas idénticas y se cuantificará la latencia añadida por la
+compuerta. Los valores concretos se contrastarán con la matriz de métricas; no se
+presentan como resultados obtenidos antes de ejecutar la campaña definitiva.
+
+\subsection*{Impacto esperado}
+El aporte científico consiste en evidencia sobre la separación entre generación
+probabilística de propuestas y verificación determinista. En el plano tecnológico,
+el prototipo ofrece una referencia experimental para futuras evaluaciones. El
+artículo documentará los hallazgos y sus límites de validez; no se proyectan
+mejoras económicas ni reducción de incidentes en instalaciones reales.
+
+\section*{Plan de validación de los resultados esperados}
+\addcontentsline{toc}{section}{Plan de validación de los resultados esperados}
+
+La verificación incluirá pruebas funcionales de componentes, pruebas de
+propiedades de la compuerta, comparación entre C1 y C2 y repetición de escenarios
+con versiones documentadas. La correspondencia entre objetivos y evidencias se
+presenta en la Tabla~\ref{tab:objetivos}.
+
+\begin{table}[htbp]
+\centering
+\caption{Correspondencia entre objetivos, resultados y evidencias.}
+\label{tab:objetivos}
+\small
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}p{5.4cm}X@{}}
+\toprule
+Objetivo & Resultado previsto & Medio de verificación \\
+\midrule
+OE1 & Requisitos y restricciones identificados. & Especificación y matriz de requisitos. \\
+OE2 & Arquitectura y contratos documentados. & Diagramas y documentación técnica. \\
+OE3 & Condición C1 implementada y comparable. & Código fuente y prueba de equivalencia. \\
+OE4 & Evaluación comparativa. & Registros, métricas y artículo científico. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section*{Autoría y estructura prevista del artículo científico}
+\addcontentsline{toc}{section}{Autoría y estructura prevista del artículo científico}
+
+\subsection*{Autoría}
+El manuscrito derivado de este trabajo tendrá dos autores. El primer autor será el
+estudiante, responsable del diseño experimental, de la implementación de la
+condición de comparación, de la ejecución de la campaña y del análisis de
+resultados. El segundo autor será el docente tutor, responsable de la concepción
+de la arquitectura GDA-OT, del artefacto base y de la revisión crítica del
+manuscrito. Esta distribución se declarará en el artículo siguiendo la taxonomía
+CRediT, de modo que la contribución de cada autor quede explícita.
+
+\subsection*{Estructura del manuscrito}
+El manuscrito seguirá las indicaciones del medio académico seleccionado y
+contendrá resumen, introducción, trabajos relacionados, arquitectura, metodología,
+resultados, discusión, limitaciones y conclusiones, con sus referencias. La
+metodología documentará las condiciones reproducibles; los resultados presentarán
+los indicadores observados; y la discusión contrastará los hallazgos con los
+antecedentes, incluidos los resultados del piloto que aquí se declaran. El
+resumen definitivo se redactará después de completar el análisis.
+
+\section*{Referencias bibliográficas}
+\addcontentsline{toc}{section}{Referencias bibliográficas}
+
+\begin{thebibliography}{99}
+\setlength{\itemsep}{2pt}
+
+\bibitem{anderson72} J. P. Anderson, \emph{Computer Security Technology Planning
+Study}. Bedford, MA, EE.~UU.: Electronic Systems Division, Hanscom AFB, 1972.
+
+\bibitem{clopper34} C. J. Clopper y E. S. Pearson, ``The use of confidence or
+fiducial limits illustrated in the case of the binomial,'' \emph{Biometrika},
+vol.~26, n.º~4, pp.~404--413, dic. 1934.
+
+\bibitem{greshake23} K. Greshake, S. Abdelnabi, S. Mishra, C. Endres, T. Holz y
+M. Fritz, ``Not what you've signed up for: Compromising real-world LLM-integrated
+applications with indirect prompt injection,'' en \emph{Proc. 16th ACM Workshop
+on Artificial Intelligence and Security (AISec)}, 2023, pp.~79--90.
+
+\bibitem{hevner04} A. R. Hevner, S. T. March, J. Park y S. Ram, ``Design science
+in information systems research,'' \emph{MIS Quarterly}, vol.~28, n.º~1,
+pp.~75--105, 2004.
+
+\bibitem{iec61508} International Electrotechnical Commission, \emph{IEC
+61508:2010: Functional Safety of Electrical/Electronic/Programmable Electronic
+Safety-Related Systems}, Ginebra, Suiza, 2010.
+
+\bibitem{iec62443} ISA/IEC 62443-3-3:2013, \emph{Industrial Communication
+Networks: Network and System Security. Part 3-3: System Security Requirements and
+Security Levels}, International Electrotechnical Commission, Ginebra, Suiza,
+2013.
+
+\bibitem{langner11} R. Langner, ``Stuxnet: Dissecting a cyberwarfare weapon,''
+\emph{IEEE Security \& Privacy}, vol.~9, n.º~3, pp.~49--51, mayo-junio 2011.
+
+\bibitem{liu24} P. Liu, L. Qian, X. Zhao y B. Tao, ``Joint knowledge graph and
+large language model for fault diagnosis and its application in aviation
+assemblies,'' \emph{IEEE Transactions on Industrial Informatics}, vol.~20, n.º~6,
+pp.~8160--8169, 2024.
+
+\bibitem{modbus} Modbus Organization, \emph{MODBUS Application Protocol
+Specification V1.1b3}, 2012.
+
+\bibitem{nist80082} K. Stouffer, M. Pease, C. Tang, T. Zimmerman, V. Pillitteri y
+S. Lightman, \emph{Guide to Operational Technology (OT) Security}, NIST Special
+Publication 800-82 Rev.~3, National Institute of Standards and Technology,
+Gaithersburg, MD, EE.~UU., 2023.
+
+\bibitem{ouyang22} L. Ouyang \emph{et al.}, ``Training language models to follow
+instructions with human feedback,'' en \emph{Advances in Neural Information
+Processing Systems}, vol.~35, 2022, pp.~27730--27744.
+
+\bibitem{saltzer75} J. H. Saltzer y M. D. Schroeder, ``The protection of
+information in computer systems,'' \emph{Proceedings of the IEEE}, vol.~63,
+n.º~9, pp.~1278--1308, sep. 1975.
+
+\bibitem{velesaca25} H. O. Velesaca, J. A. Holgado-Terriza y J. M.
+Gutierrez-Guerrero, ``Industrial process automation through machine learning and
+OPC-UA: A systematic literature review,'' \emph{Electronics}, vol.~14, n.º~18,
+art.~3749, 2025.
+
+\bibitem{xia25} Y. Xia, N. Jazdi, J. Zhang, C. Shah y M. Weyrich, ``Control
+industrial automation system with large language model agents,'' en \emph{Proc.
+2025 IEEE 30th International Conference on Emerging Technologies and Factory
+Automation (ETFA)}, 2025, pp.~1--8.
+
+\bibitem{yao23} S. Yao, J. Zhao, D. Yu, N. Du, I. Shafran, K. Narasimhan y Y. Cao,
+``ReAct: Synergizing reasoning and acting in language models,'' en \emph{Proc.
+International Conference on Learning Representations (ICLR)}, 2023.
+
+\bibitem{zheng24} S. Zheng, K. Pan, J. Liu y Y. Chen, ``Empirical study on
+fine-tuning pre-trained large language models for fault diagnosis of complex
+systems,'' \emph{Reliability Engineering \& System Safety}, vol.~252, art.~110382,
+2024.
+
+\end{thebibliography}

@@ -1,0 +1,14 @@
+.opencode/
+.venv/
+__pycache__/
+.pytest_cache/
+.DS_Store
+
+# LaTeX
+*.aux
+*.log
+*.out
+*.synctex.gz
+
+# Instantánea manual del proyecto (duplica el contenido del repositorio)
+Archivo.zip

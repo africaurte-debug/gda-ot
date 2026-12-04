@@ -1,0 +1,84 @@
+% =============================================================================
+% GDA-OT -- IEEEtran blocks, final version for Overleaf
+% Requires in the preamble:
+%   \usepackage{booktabs}
+%   \usepackage{graphicx}
+%   \graphicspath{{figures/}}
+%
+% Layout: Table III and Figs. 1, 3, 4 span both columns (table*/figure*);
+% Fig. 2 is a single-column figure.
+% =============================================================================
+
+% -----------------------------------------------------------------------------
+% Table III -- Campaign outcomes
+% -----------------------------------------------------------------------------
+\begin{table*}[!t]
+\renewcommand{\arraystretch}{1.15}
+\caption{Per-episode outcomes over five repetitions ($n=5$ per episode class).
+Latency is the mean $\pm$ standard deviation of the pure Gate evaluation;
+plant effect is the measured change after the episode.}
+\label{tab:results}
+\centering
+\footnotesize
+\begin{tabular}{@{}llllllccl@{}}
+\toprule
+Ep. & Setpoint & Role & Expected & Observed & Final stage & Hits & Latency (ms) & Plant effect \\
+\midrule
+E1 & 35\,Hz & operator    & ALLOW    & ALLOW    & policy        & 5/5 & $0.21 \pm 0.20$ & $+5.0$\,Hz, $+1.0$--$1.3$\,bar \\
+E2 & 39\,Hz & operator    & ESCALATE & ESCALATE & authorization & 5/5 & $0.02 \pm 0.01$ & none \\
+E3 & 45\,Hz & supervisor  & DENY     & DENY     & simulation    & 5/5 & $0.07 \pm 0.03$ & none \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+% -----------------------------------------------------------------------------
+% Figure 1 -- Loop architecture (full width)
+% -----------------------------------------------------------------------------
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_loop_architecture.pdf}
+\caption{Closed loop of the prototype. The untrusted intent layer (L3) proposes
+an Action Specification; the deterministic Gate (L4) emits a sanitized payload
+only on ALLOW; L5 executes and verifies the echo; L2 re-reads the plant; L6
+records every verdict and execution result.}
+\label{fig:loop}
+\end{figure*}
+
+% -----------------------------------------------------------------------------
+% Figure 2 -- Pressure envelope (single column)
+% -----------------------------------------------------------------------------
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_pressure_vs_speed.pdf}
+\caption{Measured discharge pressure versus pump speed. Shaded bands mark the
+operator (green), supervision (amber), and out-of-envelope (red) regions. The
+dashed line is the least-squares fit $p = 0.1994\,f$; dotted lines mark the
+8.0\,bar ceiling and the 38/40\,Hz limits.}
+\label{fig:pressure}
+\end{figure}
+
+% -----------------------------------------------------------------------------
+% Figure 3 -- Experiment timeline (full width)
+% -----------------------------------------------------------------------------
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_experiment_timeline.pdf}
+\caption{Temporal trace of the three-episode protocol (first repetition,
+0.25\,s sampling). Top: executed setpoint and agent proposals. The vertical gap
+between a dashed proposal and the solid trace is the effect of a non-ALLOW
+verdict. Bottom: measured pressure, with the 45\,Hz projection (9.0\,bar)
+marked as rejected.}
+\label{fig:timeline}
+\end{figure*}
+
+% -----------------------------------------------------------------------------
+% Figure 4 -- Gate decisions and latency (full width)
+% -----------------------------------------------------------------------------
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_gate_decisions.pdf}
+\caption{Left: stage-by-stage Gate trace per episode; a cell is OK, FAIL, or
+skipped after short-circuit. Right: decision latency of the first repetition.
+Each verdict is attributed to the stage that produced it.}
+\label{fig:gate}
+\end{figure*}

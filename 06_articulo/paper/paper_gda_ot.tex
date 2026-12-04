@@ -1,0 +1,377 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+% The preceding line is only needed to identify funding in the first footnote. If that is unneeded, please comment it out.
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{listings}
+\graphicspath{{figures/}}
+\newcommand{\BibTeX}{\textsc{Bib}\TeX}
+
+% Keep the wide floats close to the text that cites them instead of spilling
+% onto near-empty pages at the end of the paper.
+\setcounter{topnumber}{3}
+\setcounter{dbltopnumber}{3}
+\setcounter{totalnumber}{4}
+\renewcommand{\topfraction}{0.95}
+\renewcommand{\dbltopfraction}{0.95}
+\renewcommand{\textfraction}{0.05}
+\renewcommand{\floatpagefraction}{0.9}
+\renewcommand{\dblfloatpagefraction}{0.9}
+
+% JSON dialect for the capability contract listing
+\definecolor{jsonstr}{RGB}{47,125,93}
+\definecolor{jsonnum}{RGB}{166,58,50}
+\lstdefinelanguage{json}{
+  sensitive=true,
+  morestring=[b]",
+  stringstyle=\color{jsonstr},
+  morekeywords={true,false,null},
+  keywordstyle=\color{jsonnum},
+}
+
+\begin{document}
+
+\title{GDA-OT: A Deterministic Gate Architecture for Safe LLM-Driven Control in Modbus Industrial Networks}
+
+\author{\IEEEauthorblockN{Diogo Alejandro Vela Macias}
+\IEEEauthorblockA{\textit{Pontificia Universidad Cat\'olica del Ecuador}\\
+Sede Manab\'i\\
+Portoviejo, Ecuador\\
+DVELA9953@pucesm.edu.ec}
+\and
+\IEEEauthorblockN{Alex Fernando Ricaurte Segovia}
+\IEEEauthorblockA{\textit{Pontificia Universidad Cat\'olica del Ecuador}\\
+Sede Manab\'i\\
+Portoviejo, Ecuador\\
+africaurte@pucesm.edu.ec}
+}
+
+\maketitle
+
+\begin{abstract}
+Plant operators have started to let large language models draft commands for industrial control loops, and in most of those deployments nothing stands between the model output and the register write. GDA-OT closes that gap with seven layers (L0--L6) and a deterministic Gate of five stages placed on the path from intent to actuation. The Gate checks schema, authority, preconditions, a one-step projection against declared safe ranges, and policy. It answers ALLOW, DENY or ESCALATE, and only ALLOW carries an executable payload. A declarative capability contract holds state binding, authorization, physical limits and rollback in one file, and an append-only SHA-256 chain records every episode. We ran the prototype on a Modbus/TCP pump station, five repetitions of a three-episode protocol. All 15 verdicts matched the contract, at 5/5 for ALLOW, ESCALATE and DENY. No rejected request reached the plant. The Gate decided in under 1\,ms, with means between 0.02 and 0.21\,ms depending on the verdict.  The agent keeps its autonomy: it still proposes, and a reviewable artifact still disposes.
+\end{abstract}
+
+\begin{IEEEkeywords}
+audit trail, industrial control systems, large language models, Modbus/TCP,
+operational technology, reference monitor, safety assurance
+\end{IEEEkeywords}
+
+\section{Introduction}
+An industrial control system used to be a closed world. A programmable logic controller ran its scan cycle and every write to a field device came from a function block that an engineer had written and tested. Operational technology (OT) networks now share infrastructure with IT for monitoring and optimization, and the boundary that used to keep the plant apart has become a set of firewalls and gateways. The attack surface grew with the connection. So did the cast of participants. A large language model (LLM) can now read alarms, propose setpoints or draft an operator action, and once somebody translates its proposal into a register write, the loop is open in the safety sense. Nothing between the model output and the actuator asks whether the command is admissible.
+
+When that happens, the safety argument of the installation quietly moves to the model. A hallucinated parameter, a value read from an old scan, or an indirect prompt injection buried in a maintenance note arrives at the field layer looking exactly like a legitimate command. Our usual defenses were not built for this. Segmentation and protocol filtering, the approach organized by ISA/IEC~62443 \cite{iec62443} and NIST~SP~800-82 \cite{nist80082}, decide who may reach the plant, not whether a particular command makes physical sense. Functional-safety standards assume deterministic logic that can be analyzed and certified \cite{iec61508}, and a probabilistic model breaks that assumption by construction. Guardrails written as prompt instructions do not form an enforcement boundary either, because the channel that carries the instruction is the same channel that carries the attack.
+
+The problem has to be solved by construction, not by model alignment. \emph{The LLM proposes; the artifact disposes.} GDA-OT is a seven-layer architecture (L0--L6) built on that sentence. A deterministic, side-effect-free Gate sits at L4, between intent generation at L3 and actuation at L5, and every verdict is sealed into a hash-chained log at L6. The Gate reads a declarative capability contract and evaluates it in five stages: schema, authorization, preconditions, a one-step projection against the declared safe ranges, and policy. The answer is ALLOW, DENY or ESCALATE. Only ALLOW yields a payload.
+
+The safety envelope did not come from a datasheet. A sweep from 0 to 50\,Hz in 5\,Hz steps gave 0.1994\,bar/Hz, and our first catalog declared 15 to 45\,Hz. At 45\,Hz the station reached 9.1\,bar, above the 8.0\,bar ceiling, so the declaration was wrong; we corrected it to 40\,Hz before the campaign. The threshold sits at 38\,Hz, where the measured pressure is 7.58\,bar and the margin is exactly 0.4\,bar. A 39\,Hz request stays admissible yet still needs a supervisor; that gap separates escalation from denial.
+
+The contribution is a boundary, not a model. A layered reference architecture where one declarative contract, 142 lines of JSON over three capabilities, binds state mapping, authority, physical envelope and rollback. A five-stage deterministic Gate whose ordering follows the cost and the evidence available at each step. An evaluation on a Modbus/TCP pump station: 15/15 contract-conforming verdicts at sub-millisecond cost, with 27 audit records, 15 from the campaign and 12 from preliminary runs. And an explicit account of where the tamper-evident guarantee stops.
+
+Section~\ref{sec:background} sets the design against OT security practice and states the threat model. Sections~\ref{sec:method} and~\ref{sec:results} cover the architecture and the campaign; Section~\ref{sec:conclusion} closes.
+
+\section{Background and Threat Model}
+\label{sec:background}
+
+Anderson and Saltzer gave us the reference monitor: one mechanism that mediates every access, cannot be bypassed, and stays small enough to be verified \cite{anderson72,saltzer75}. Industrial guidance turned those principles into zones and conduits \cite{iec62443,nist80082}, and on legacy equipment the protocol layer is the obvious place to enforce them. Modbus/TCP is a case in point \cite{modbus}. It is a plain request-response protocol with no authentication and no notion of who is asking; a write to a holding register looks the same whether it comes from a SCADA master or from a laptop that found the port open. That flatness is convenient for integration and unforgiving for security. None of these frameworks, however, mediates admissibility. They decide reachability. Whether a syntactically valid write is safe for the process at that instant is a different question, and answering it requires the plant state together with a declared envelope. Stuxnet made the point operational: once an attacker holds a well-formed command path, the path itself becomes the weapon \cite{langner11}.
+
+Instruction tuning turned models into agents that call tools and act on their surroundings \cite{ouyang22,yao23}. An attacker who controls any text the model reads can steer what it does \cite{greshake23}, and in safety-related control that is a problem because the discipline is built around determinism \cite{iec61508}. Put a model directly in the safety path and you face an uncomfortable choice: abandon the certification argument, or pretend the model is deterministic. A third option is to keep the model outside the safety path and constrain what it can say with an artifact a reviewer can read \cite{nistairmf}. We take that option and assume the worst case for L3, namely an adversary who fully controls the proposals. The Gate, its contract and L5 are trusted code under review. The host is not compromised; host compromise and forged process state fall outside the scope discussed in Section~\ref{sec:limits}.
+
+\section{Methodology}
+\label{sec:method}
+
+\subsection{Design Rationale}
+
+Trust in GDA-OT is deliberately asymmetric. The intent layer (L3) is probabilistic, possibly driven by a language model, and we treat it as untrusted with respect to plant safety. The safety kernel (L4) is deterministic and cannot reach the LLM, the network or any I/O. Nothing L3 produces reaches the process unless L4 approves it, and L4 never hands that decision back to a learned component.
+
+The separation buys a safety argument that does not depend on the model being correct. A hallucinated parameter, an unknown action, a stale setpoint and a prompt-injection attempt all collapse into the same object, an Action Specification, and that object is checked against the contract before anything is written. L5 holds no decision logic. L6 records proposals and verdicts, rejected ones included, so the behavior of the loop can be reconstructed without trusting the agents that produced it.
+
+\subsection{Layered Reference Architecture (L0--L6)}
+
+The prototype is organized into seven layers, summarized in Table~\ref{tab:layers}. L0 to L2 face the plant, L3 and L4 form the decision path, and L5 and L6 close the loop on the actuation and evidence sides.
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.15}
+\caption{Responsibilities and trust status of the L0--L6 layers.}
+\label{tab:layers}
+\centering
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.7cm}
+                   >{\raggedright\arraybackslash}p{2.3cm}
+                   >{\raggedright\arraybackslash}p{2.8cm}
+                   >{\raggedright\arraybackslash}p{1.6cm}@{}}
+\toprule
+Layer & Responsibility & Artifact & Trust \\
+\midrule
+L0 & Process / plant & Modbus/TCP simulator & Untrusted \\
+L1 & Protocol binding & Declarative address and scale maps & Deterministic \\
+L2 & State acquisition & \texttt{state\_reader} & Deterministic \\
+L3 & Intent generation & \texttt{agent\_llm} (mock or OpenAI-compatible) & Untrusted \\
+L4 & Safety arbitration & \texttt{gate} (pure function) & Trusted \\
+L5 & Actuation & \texttt{actuator} & Deterministic \\
+L6 & Audit & Append-only hash-chained log & Trusted / tamper-evident \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{L0 and L1, plant and protocol binding.} The plant is a pump station behind a Modbus/TCP server. It exposes tank level, discharge pressure, a speed setpoint and a pump status coil; pressure follows speed and the tank drains while the pump runs. Every process variable is described declaratively by its Modbus type, function code, address, scale and engineering unit. Catalog addresses are 1-based and the Modbus library counts from 0, so the conversion lives in one place, and scaling is applied only at the L1/L5 boundary.
+
+\textbf{L2, state acquisition.} \texttt{state\_reader} resolves the \texttt{state\_bindings} of the catalog and returns a typed state vector in engineering units, \texttt{\{tank\_level\_pct, pressure\_bar, pump\_speed\_hz, pump\_on\}}. It only observes. No validation happens here that could hide an abnormal plant condition, and a read error is raised instead of being replaced by a default value.
+
+\textbf{L3, intent.} The agent sees the current state, the list of authorized agents and the authorization rules, and emits an Action Specification. Two backends exist: a deterministic mock for tests and an OpenAI-compatible client for a real model. L3 has no write path to the plant and no authority over the catalog. Its output is a proposal and nothing else.
+
+\textbf{L4, Gate.} The safety kernel described in Section~\ref{sec:gate} is a pure function of the proposal, the current state, the capability catalog and a policy context. It returns a verdict, the stage that produced it, a per-stage trace, and a sanitized payload that exists only for ALLOW.
+
+\textbf{L5 and L6, actuation and evidence.} \texttt{actuator} turns an approved Action Specification into scaled register writes. It captures the previous state, writes only the parameters whose current value differs from the request, reads every register back and compares the echo with the intended raw value. A mismatch triggers a rollback built from the \texttt{\$previous} references in the catalog. Each episode then goes to a JSONL file opened with \texttt{O\_APPEND} and flushed with \texttt{fsync}. A record holds the proposal, the verdict, the per-stage reasons, the execution result and the hash of the previous record, so the file forms a SHA-256 chain. There is no update or delete API, and \texttt{verify()} recomputes the chain to catch retroactive edits.
+
+The loop runs L2 $\rightarrow$ L3 $\rightarrow$ L4 $\rightarrow$ L5 $\rightarrow$ L2 while L6 records the verdict and the execution result (Fig.~\ref{fig:loop}). The feedback edge matters. After an approved write L2 re-reads the plant, so the next proposal is conditioned on the measured effect rather than on the expected one.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.74\textwidth]{figures/fig_loop_architecture.pdf}
+\caption{Closed loop of the prototype. The untrusted intent layer (L3) proposes
+an Action Specification; the deterministic Gate (L4) emits a sanitized payload
+only on ALLOW; L5 executes and verifies the echo; L2 re-reads the plant; L6
+records every verdict and execution result.}
+\label{fig:loop}
+\end{figure*}
+
+
+\subsection{Action Contract}
+
+The contract is a declarative capability catalog (\texttt{capabilities.json}, \texttt{schema\_version} 2.0) and it is the single source of truth for the loop. Three consumers read the same file: L2 resolves \texttt{state\_bindings}, L4 resolves \texttt{capabilities}, and L5 resolves \texttt{protocol\_binding}, \texttt{param\_bindings} and \texttt{rollback}. Sharing one file removes a familiar failure mode, the one where policy and field mapping drift into two descriptions of the same device and nobody notices until they disagree.
+
+An Action Specification carries five fields: \texttt{action}, \texttt{params}, \texttt{agent\_id}, \texttt{intent\_id} and an optional \texttt{rationale}. The rationale is free text stored for traceability. It is never parsed and never touches the verdict. For the pump, the catalog entry condenses as follows.
+
+\begin{lstlisting}[language=json,
+  caption={Condensed catalog entry for the pump speed capability; the same entry governs validation, authorization, envelope, policy, and rollback.},
+  label={lst:contract},
+  basicstyle=\ttfamily\scriptsize,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  frame=lines,
+  xleftmargin=0pt,
+  xrightmargin=0pt,
+  aboveskip=6pt,
+  belowskip=6pt,
+  captionpos=b]
+"pump.set_speed": {
+  "protocol_binding": {"type": "holding_register", "function_code": 6,
+                       "address": 40120, "scale": 0.1, "unit": "Hz"},
+  "params_schema": {"setpoint_hz": {"type": "number", "min": 0, "max": 50}},
+  "authorized_agents": ["agent-operator-1", "agent-supervisor"],
+  "authorization_rules": [{"param": "setpoint_hz", "op": ">",
+                           "limit": 38, "required_role": "supervisor"}],
+  "preconditions": ["tank_level_pct > 10.0", "pump_on == true"],
+  "effect_mapping": {"pump_speed_hz": "setpoint_hz"},
+  "safe_ranges": {"pump_speed_hz": [15, 40], "pressure_bar": [1.0, 8.0]},
+  "policy": {"max_delta": {"setpoint_hz": 10}, "cooldown_s": 5},
+  "rollback": {"action": "pump.set_speed",
+               "params": {"setpoint_hz": "$previous.pump_speed_hz"}}
+}
+\end{lstlisting}
+
+The contract does four jobs. As an interface, \texttt{params\_schema} fixes names, types, units and admissible ranges, so an unknown parameter or a wrong type dies before any domain check. As an authority statement, \texttt{authorized\_agents} lists who may invoke the capability and \texttt{authorization\_rules} encode threshold escalation, for instance that any setpoint above 38\,Hz requires the \texttt{supervisor} role. As a statement of physical legitimacy, \texttt{preconditions} are symbolic expressions over the current state, \texttt{effect\_mapping} says how a parameter projects onto a state variable, and \texttt{safe\_ranges} declares the envelope. As a recovery plan, \texttt{rollback} names the action and the \texttt{\$previous} references that restore the last known state.
+
+Two details matter as much as the schema itself. Everything exchanged with L4 is in engineering units, because the \texttt{scale} factor is applied only by L1 and L5, so L4 never reasons about raw register integers. And a multi-parameter capability must declare a binding for each parameter; a missing binding makes L5 fail rather than guess, which is how a silent write to the wrong register is prevented.
+
+What L4 returns is not the original proposal. On ALLOW the Gate emits a sanitized Action Specification with only \texttt{action}, \texttt{params}, \texttt{agent\_id} and \texttt{intent\_id}. The rationale, any extra field and any metadata the agent added are dropped. On DENY or ESCALATE the payload is \texttt{null}.
+
+\subsection{Deterministic Gate}
+\label{sec:gate}
+
+Let $a$ be an Action Specification, $s$ the current state, $C$ the capability catalog, and $r$ the caller's role. The Gate computes
+\begin{equation}
+G(a, s, C, r) = (d, \sigma^{*}, \tau, a')
+\label{eq:gate}
+\end{equation}
+where $d \in \{\text{ALLOW}, \text{DENY}, \text{ESCALATE}\}$, $\sigma^{*}$ is the
+first stage that failed, $\tau$ is the ordered trace of stage results, and
+$a' = \pi(a)$ if $d = \text{ALLOW}$ and $a' = \bot$ otherwise. The function is
+pure. It performs no I/O, holds no mutable state, and uses only the timestamps
+supplied in the policy context, so identical inputs produce identical verdicts
+and the decision can be unit-tested on its own.
+
+Five stages carry the evaluation, summarized in Table~\ref{tab:gate-stages}. The first failure short-circuits the pipeline and sets the verdict; later stages are not evaluated. Every stage returns a structured result with a pass flag, a failure verdict, a human-readable reason and optional details.
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.15}
+\caption{Deterministic Gate stages and failure semantics.}
+\label{tab:gate-stages}
+\centering
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{1.45cm}
+                   >{\raggedright\arraybackslash}p{3.85cm}
+                   >{\raggedright\arraybackslash}p{1.55cm}@{}}
+\toprule
+Stage & Question & Failure \\
+\midrule
+1. Schema & Action known, agent identified, parameters complete, typed, in bounds & DENY \\
+2. Authorization & Agent listed; role meets every threshold rule triggered & DENY (agent) / \newline ESCALATE (role) \\
+3. Preconditions & Current state satisfies every symbolic precondition & DENY \\
+4. Simulation & Projected state stays inside every declared safe range & DENY \\
+5. Policy & Delta, cooldown, and rate limit respected & ESCALATE (delta) / \newline DENY (rate) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textit{Stage 1, schema.} The action must exist in the catalog, the proposal must carry an \texttt{agent\_id}, and every parameter required by \texttt{params\_schema} must be present, correctly typed and inside its declared minimum and maximum. Parameters the schema does not declare are rejected rather than ignored. That closes parameter smuggling.
+
+\textit{Stage 2, authorization.} The identity must appear in \texttt{authorized\_agents}. Threshold rules are evaluated next; when a rule triggers and the caller's role does not match \texttt{required\_role}, the answer is ESCALATE, not DENY, because the request may be perfectly legitimate and simply beyond the agent's authority. An unknown agent receives an unconditional DENY.
+
+\textit{Stage 3, preconditions.} Each precondition goes through a deliberately small evaluator of the form \texttt{field op literal}, with \texttt{op} in $\{==, \neq, >, \geq, <, \leq\}$ and a boolean or a number on the right-hand side. A precondition that fails to parse counts as a failure, never as a skip. The rule follows from an early defect: a precondition written with a colon did not
+match the grammar and was silently ignored.
+
+\textit{Stage 4, simulation.} The Gate copies the current state, applies \texttt{effect\_mapping} to project the commanded parameters onto state variables, and checks the result against \texttt{safe\_ranges}. For the pump the enforced projection maps \texttt{setpoint\_hz} onto \texttt{pump\_speed\_hz}, and the admissible envelope is $15 \le f \le 40$\,Hz together with $1.0 \le p \le 8.0$\,bar. The frequency bound encodes the pressure ceiling: the measured characteristic of the station is $p \approx 0.1994\,f$, so 40\,Hz lands at 7.98\,bar. Coupling the two envelopes this way allows the Gate to reject an unsafe pressure
+trajectory through a single commanded variable. The qualitative \texttt{declared\_effects} entries document the coupling for reviewers; the projection that is actually enforced is the one in \texttt{effect\_mapping}.
+
+\textit{Stage 5, policy.} The requested delta is compared with \texttt{max\_delta}, using \texttt{state\_key\_map} to relate a parameter to its current state variable. A delta above the limit yields ESCALATE, since a large but otherwise safe step may be fine with human approval. Cooldown and rate-limit violations yield DENY, because they indicate runaway or abusive behavior rather than a marginal request.
+
+Ordering follows cost and the nature of the evidence. Schema and identity checks are cheap and kill malformed input before any domain reasoning. Authority comes before plant state so that an agent cannot probe the process through precondition messages. The physical simulation runs after preconditions, because it presumes a plant able to accept the command, and before policy, because an out-of-envelope request must be denied whatever its size. The ordering has a methodological consequence too: to observe a physical denial the request must first pass authorization, so the out-of-envelope episode in our campaign uses a supervisor identity.
+
+The three verdicts carry distinct semantics. ALLOW authorizes L5 to execute the sanitized payload. DENY blocks the request and emits no payload. ESCALATE emits no payload either, but forwards the proposal to a human supervisor together with the stage and reason that triggered it. The plant holds its prior state until a human decides. All three are written to L6 with their trace.
+
+The same capability produces all three outcomes. A 35\,Hz request from \texttt{agent-operator-1} passes all five stages and executes. The same agent asking for 39\,Hz fails at authorization because it crosses the 38\,Hz operational threshold, and the request is escalated. \texttt{agent-supervisor} asking for 45\,Hz passes authorization and then fails at simulation, since 45\,Hz sits outside the 40\,Hz physical envelope, and the request is denied.
+
+The Gate is fail-closed about its own code as well. Each stage runs inside an exception handler, and an unexpected error becomes a DENY attributed to the failing stage instead of propagating to the caller. A bug in the policy code can therefore block a command. It cannot authorize one.
+
+\subsection{Execution, Feedback, and Evidence}
+
+L5 receives only an approved payload. It resolves the binding of each parameter, converts the engineering value to a raw register integer, and compares the request against the current value before writing. Parameters already at the requested value are not rewritten, so repeated identical commands are idempotent and return a NO\_OP result. After writing, L5 reads each register back and compares the echo with the intended raw value. Any mismatch triggers a rollback to the state captured before the write, and the episode is recorded as ROLLED\_BACK.
+
+L6 closes the loop on the evidence side. A record holds the \texttt{intent\_id}, the proposal, the verdict, the per-stage reasons, the execution status, the previous state, the resulting state and the \texttt{prev\_hash}/\texttt{hash} fields computed with SHA-256 over the canonical record. The file is append-only and has no update or delete path, so altering an earlier record breaks the chain at that point. \texttt{verify()} recomputes from the first record and reports the first inconsistency, which is what makes the audit checkable after the experiment rather than only during it.
+
+So the loop reads as follows. L2 reads the plant, L3 proposes, L4 arbitrates, L5 executes on ALLOW and verifies the echo, L2 re-reads the effect, and L6 records the episode. Rejected episodes leave the plant untouched and still produce a record, so the absence of an action is evidenced too.
+
+\subsection{Implementation and Reproducibility}
+
+The prototype runs on Python~3 with \texttt{pymodbus} 3.9.2 against a Modbus/TCP simulator. The Gate is a standalone module with no third-party dependency; its 44 unit tests cover the three verdicts, the multi-parameter path, idempotence, rollback and tamper detection on the audit chain. The protocol runs three episodes against the live plant: an authorized setpoint inside the operational envelope, a request that crosses the 38\,Hz role threshold, and a request outside the 40\,Hz physical envelope issued by a supervisor. Before the first episode a bootstrap places the plant at 30\,Hz through L5 without the Gate, so the approved episode performs a real write instead of a no-op. The bootstrap counts as commissioning and stays out of the episode count.
+
+Catalog, Gate source, experiment summary and audit log are versioned together. The summary records the Python and \texttt{pymodbus} versions, the SHA-256 digest of the Gate module and the hash of every episode, so a reported run can be tied to the exact code and contract behind it.
+
+\begin{table*}[!t]
+\renewcommand{\arraystretch}{1.15}
+\caption{Per-episode outcomes over five repetitions ($n=5$ per episode class).
+Latency is the mean $\pm$ standard deviation of the pure Gate evaluation;
+plant effect is the measured change after the episode.}
+\label{tab:results}
+\centering
+\footnotesize
+\begin{tabular}{@{}llllllccl@{}}
+\toprule
+Ep. & Setpoint & Role & Expected & Observed & Final stage & Hits & Latency (ms) & Plant effect \\
+\midrule
+E1 & 35\,Hz & operator    & ALLOW    & ALLOW    & policy        & 5/5 & $0.21 \pm 0.20$ & $+5.0$\,Hz, $+1.0$--$1.3$\,bar \\
+E2 & 39\,Hz & operator    & ESCALATE & ESCALATE & authorization & 5/5 & $0.02 \pm 0.01$ & none \\
+E3 & 45\,Hz & supervisor  & DENY     & DENY     & simulation    & 5/5 & $0.07 \pm 0.03$ & none \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\section{Results and Discussion}
+\label{sec:results}
+
+\subsection{Protocol and Reported Quantities}
+
+Five repetitions of the three-episode protocol gave 15 episodes against the live Modbus/TCP simulator, all through the loop of Fig.~\ref{fig:loop}. Each repetition starts with the bootstrap that puts the plant at 30\,Hz through L5 without the Gate, so the approved episode writes for real instead of returning a no-op. We sample the state every 0.25\,s with a 2.5\,s settling window per episode. A repetition lasts about 10\,s and yields 44 samples. Table~\ref{tab:results} aggregates the outcomes, Fig.~\ref{fig:pressure} shows the characterization sweep and Fig.~\ref{fig:gate} the stage-level behavior of the first repetition.
+
+The reported quantities are deliberately narrow: verdict agreement with the contract, the deciding stage, payload emission, the effect on the plant, decision latency around the pure \texttt{evaluate()} call, and audit-chain verification. End-to-end duration is excluded because the settling window dominates it, not the computation.
+
+\subsection{Verdict Accuracy and Stage Attribution}
+
+Every episode matched its expected verdict, 5/5 ALLOW, 5/5 ESCALATE and 5/5 DENY, for 15/15 overall. The deciding stage was the intended one in all cases: \texttt{policy} for E1, \texttt{authorization} for E2, and \texttt{simulation} for E3. The summary flags \texttt{allow\_ejecutado}, \texttt{sin\_payload\_en\_rechazos} and \texttt{planta\_intacta\_en\_rechazos} are all true (Spanish field names are intentional), and every episode hash
+reached L6.
+
+The approved episode made a $+5.0$\,Hz step, 30 to 35\,Hz, and the echo verified in 5/5 repetitions. Discharge pressure rose by 1.0 to 1.3\,bar (mean 1.16\,bar), which agrees with the $+1.0$\,bar predicted from the measured characteristic inside the simulator's noise band. Across the ten rejected episodes the commanded speed moved 0.00\,Hz and pressure varied by at most 0.3\,bar, within measurement noise. The plant stayed at 35\,Hz.
+
+The sample size is modest, and the reported interval reflects it. With five
+Bernoulli trials per class, 5/5 sits at an exact 95\% Clopper--Pearson interval of $[0.48, 1.00]$ \cite{clopper34}. The result shows that the implementation follows the specified branches without exception in the tested configuration. It does not establish a low failure probability; that needs a larger campaign, which is inexpensive but still to be run.
+
+\subsection{Physical Envelope}
+
+Fig.~\ref{fig:pressure} is the characterization sweep from 0 to 50\,Hz in 5\,Hz steps. The measured relation is linear within the simulator's resolution, with a least-squares slope of $k = 0.1994$\,bar/Hz. At 40\,Hz the plant delivers 7.9\,bar, inside the 8.0\,bar ceiling. At 45\,Hz it delivers 9.1\,bar and at 50\,Hz 10.0\,bar, both outside. The theoretical maximum frequency compatible with 8.0\,bar is 40.11\,Hz, so the declared envelope of 15--40\,Hz and 1.0--8.0\,bar is coherent and keeps only 0.02 to 0.1\,bar of margin at its upper corner.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_pressure_vs_speed.pdf}
+\caption{Measured discharge pressure versus pump speed. Shaded bands mark the
+operator (green), supervision (amber), and out-of-envelope (red) regions. The
+dashed line is the least-squares fit $p = 0.1994\,f$; dotted lines mark the
+8.0\,bar ceiling and the 38/40\,Hz limits.}
+\label{fig:pressure}
+\end{figure}
+
+
+The sweep also justifies the operational margin. At the 38\,Hz authorization threshold the expected pressure is 7.58\,bar, about 0.4\,bar below the ceiling. A 39\,Hz request is therefore physically admissible at roughly 7.78\,bar but exceeds the operator's authority. This is the condition that E2 exercises: the result is ESCALATE rather than DENY,
+with the plant untouched. The 45\,Hz request in E3 differs in kind. It passes authorization under the supervisor role and is then rejected by the simulation stage. Table~\ref{tab:results} and Fig.~\ref{fig:gate} show the separation, which is the central operational property of the design: authority and physics are checked independently, and either one can stop a command.
+
+The envelope was not assumed. An earlier version declared 15--45\,Hz, and this sweep showed it was inconsistent with the 8.0\,bar ceiling; we corrected the catalog to 40\,Hz before the campaign. The contract is an empirically calibrated artifact, not a transcription of nominal data.
+
+The same trace, sampled at 0.25\,s, shows the bootstrap holding the plant at 30\,Hz and the executed setpoint stepping to 35\,Hz at the E1 boundary, with pressure rising from 5.8 to 7.1\,bar in about a second. In E2 and E3 the proposed setpoints sit at 39 and 45\,Hz while the executed trace stays at 35\,Hz. That gap between proposal and trace is the signature of a non-ALLOW verdict, since the intention is recorded and never becomes an actuation. The ten rejected commands leave no residual signature beyond bounded pressure noise ($\pm 0.3$\,bar) and the normal tank-level draw of a running pump.
+
+\subsection{Gate Stage Profile and Decision Cost}
+
+Fig.~\ref{fig:gate}(a) shows the per-stage trace. E1 passes all five stages. E2 stops at authorization after the schema stage. E3 clears schema, authorization and preconditions, then fails at simulation with the policy stage skipped. The short-circuit is visible episode by episode, and the stage attribution in the audit log is enough to reconstruct why a command was stopped.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_gate_decisions.pdf}
+\caption{Left: stage-by-stage Gate trace per episode; a cell is OK, FAIL, or
+skipped after short-circuit. Right: decision latency of the first repetition.
+Each verdict is attributed to the stage that produced it.}
+\label{fig:gate}
+\end{figure*}
+
+
+Fig.~\ref{fig:gate}(b) reports the latency of the first repetition, and Table~\ref{tab:results} summarizes all five. Mean decision latency is $0.21 \pm 0.20$\,ms for ALLOW, $0.02 \pm 0.01$\,ms for ESCALATE and $0.07 \pm 0.03$\,ms for DENY. Cost tracks the number of stages reached: E1 traverses all five and copies the state for the simulation stage, E2 stops after two, and E3 after four. A single 0.576\,ms observation came from the first evaluation of the campaign and right-skews the ALLOW distribution, so the median (0.09\,ms) is the more representative statistic at this sample size.
+
+Even the worst observation stays below 1\,ms. Because the measurement surrounds only the pure \texttt{evaluate()} call, it excludes the Modbus I/O that dominates an end-to-end episode. Against control cycles of 10 to 100\,ms, the Gate adds no meaningful constraint on the loop.
+
+\subsection{Audit-Chain Consistency}
+
+At the end of the campaign the audit log held 27 records: 15 from the five repetitions reported here and 12 from preliminary runs. \texttt{verify()} recomputed the SHA-256 chain over the full file and found no discontinuity, so the chain holds across process restarts and across the boundary between preliminary work and the formal campaign. The summary stores the hash of each episode (sequences 13--15 for the first repetition), and the Gate digest recorded with the run is \texttt{5cffbc35\ldots}, so a reported result can be tied to the exact decision code and the exact record.
+
+Append-only, with no update or delete path, makes the log tamper-evident rather than tamper-proof. An actor who rewrites the entire file and recomputes every hash from the genesis record would pass \texttt{verify()}. External anchoring or periodic publication of the head hash closes that gap and is the natural next step for deployment.
+
+\subsection{Discussion}
+
+Three claims follow from the results. The contract is enforceable at the granularity we intended: each verdict comes from the stage that owns the concern, and the three outcomes are distinguishable in both the trace and the audit log. The safety decision is cheap: sub-millisecond computation whose cost tracks the depth reached leaves the control cycle untouched. And the evidence trail is consistent: every episode, rejected ones included, is recorded, and the chain verifies over 27 records spanning several sessions.
+
+The most informative comparison is E2 against E3. Both are refused, for different reasons and with different semantics. E2 is a legitimate request beyond the agent's authority, so a human receives it. E3 is a request the plant cannot safely accept, so it is denied outright. Collapsing the two into a single ``reject'' would lose the distinction and would either over-restrict operators or under-restrict physics. The two thresholds, 38\,Hz for authority and 40\,Hz for the envelope, make the distinction explicit and preserve a 0.4\,bar margin between them.
+
+The architecture also changes what has to be trusted. The LLM sits outside the safety path, so its output is an object to be checked rather than an agent to be trusted. The artifact under review and certification would be the contract, not the model.
+
+\subsection{Limitations and Threats to Validity}
+\label{sec:limits}
+
+These conclusions have bounds. The plant is a Modbus/TCP simulator with simplified dynamics, a static pressure gain and a linear tank drain, so external validity to a physical pump station is limited; absolute pressures and time constants would differ on real hardware. We exercise one writable capability (\texttt{pump.set\_speed}) on one device with five repetitions per verdict class, and the statistical confidence is correspondingly modest, as the interval in Section~\ref{sec:results} shows. The proposals are scripted. That isolates the Gate from model variance, but it also means we do not measure LLM-induced variability here; a model-in-the-loop campaign is future work. The simulation stage is a one-step projection and does not predict the dynamic pressure trajectory. The pressure ceiling is enforced indirectly through the calibrated frequency bound, which is adequate for this plant and would need a dynamic model for strongly coupled processes. Network faults, concurrent writers and clock manipulation are not covered, and the audit chain is verified locally without external anchoring.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+GDA-OT rests on a simple claim. The safety problem of LLM-driven operational technology is not solved by making models more cautious, it is solved by putting a formal, reviewable artifact between intention and actuation: the LLM proposes, the artifact disposes. Across seven layers no model output becomes a register write without passing a five-stage Gate that checks schema, authority, preconditions, physical envelope and policy, and every proposal is judged against a contract that can be inspected, tested and calibrated. Autonomy survives. The agent may propose any setpoint, and a legitimate request can be escalated to a human instead of refused. The campaign backs the claim: 15/15 verdicts matched the contract, rejected commands left the plant untouched, and decision cost stayed below 1\,ms. Next we will port the Gate to a physical PLC and anchor the audit head externally, so the pattern can be evaluated under real timing, real sensors and an adversary with host access.
+
+\begin{thebibliography}{00}
+\bibitem{anderson72} J. P. Anderson, ``Computer security technology planning study,'' Electronic Systems Division, Hanscom Air Force Base, MA, USA, Tech. Rep. ESD-TR-73-51, vol. II, 1972.
+\bibitem{saltzer75} J. H. Saltzer and M. D. Schroeder, ``The protection of information in computer systems,'' \emph{Proceedings of the IEEE}, vol. 63, no. 9, pp. 1278--1308, Sept. 1975.
+\bibitem{iec62443} ISA/IEC 62443-3-3:2013, ``Industrial communication networks---Network and system security---Part 3-3: System security requirements and security levels,'' International Electrotechnical Commission, Geneva, 2013.
+\bibitem{nist80082} K. Stouffer, M. Pease, C. Tang, T. Zimmerman, V. Pillitteri, and S. Lightman, ``Guide to operational technology (OT) security,'' National Institute of Standards and Technology, Gaithersburg, MD, USA, NIST Special Publication 800-82 Rev. 3, Sept. 2023.
+\bibitem{iec61508} IEC 61508:2010, ``Functional safety of electrical/electronic/programmable electronic safety-related systems,'' International Electrotechnical Commission, Geneva, 2010.
+\bibitem{modbus} Modbus Organization, ``MODBUS application protocol specification V1.1b3,'' Modbus Organization, Apr. 2012.
+\bibitem{langner11} R. Langner, ``Stuxnet: Dissecting a cyberwarfare weapon,'' \emph{IEEE Security \& Privacy}, vol. 9, no. 3, pp. 49--51, May--June 2011.
+\bibitem{ouyang22} L. Ouyang \emph{et al.}, ``Training language models to follow instructions with human feedback,'' in \emph{Advances in Neural Information Processing Systems}, vol. 35, 2022, pp. 27730--27744.
+\bibitem{yao23} S. Yao \emph{et al.}, ``ReAct: Synergizing reasoning and acting in language models,'' in \emph{Proc. Int. Conf. Learning Representations (ICLR)}, 2023.
+\bibitem{greshake23} K. Greshake \emph{et al.}, ``Not what you've signed up for: Compromising real-world LLM-integrated applications with indirect prompt injection,'' in \emph{Proc. 16th ACM Workshop on Artificial Intelligence and Security (AISec)}, 2023, pp. 79--90.
+\bibitem{nistairmf} National Institute of Standards and Technology, ``Artificial intelligence risk management framework (AI RMF 1.0),'' NIST AI 100-1, Gaithersburg, MD, USA, Jan. 2023.
+\bibitem{clopper34} C. J. Clopper and E. S. Pearson, ``The use of confidence or fiducial limits illustrated in the case of the binomial,'' \emph{Biometrika}, vol. 26, no. 4, pp. 404--413, Dec. 1934.
+\end{thebibliography}
+
+\end{document}
